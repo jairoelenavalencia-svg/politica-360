@@ -265,3 +265,97 @@ export async function resumenGeneral() {
   `);
   return filas[0];
 }
+
+// --- Cámaras: Congreso y Senado --------------------------------------------
+
+export type Camara = "congreso" | "senado";
+
+export type ResumenCamara = {
+  camara: Camara;
+  n_representantes: number;
+  n_grupos: number;
+  fuente_nombre: string | null;
+  ultima_consulta: string | null;
+  n_documentos: number;
+};
+
+export type GrupoConMiembros = {
+  id: number;
+  nombre: string;
+  siglas: string | null;
+  n_miembros: number;
+};
+
+export type Representante = {
+  id: number;
+  nombre_completo: string;
+  denominacion: string;
+  circunscripcion: string | null;
+  grupo: string | null;
+  fecha_alta: string | null;
+  fuente_nombre: string;
+  url_ficha: string | null;
+};
+
+/** Cuántos representantes y grupos hay por cámara, y de dónde salen. */
+export async function resumenCamaras(): Promise<ResumenCamara[]> {
+  return consultar<ResumenCamara>(`
+    SELECT c.camara,
+           COUNT(DISTINCT c.persona_id)::int AS n_representantes,
+           COUNT(DISTINCT c.grupo_id)::int AS n_grupos,
+           MAX(f.nombre) AS fuente_nombre,
+           MAX(f.ultima_consulta_ok)::text AS ultima_consulta,
+           (SELECT COUNT(*) FROM documento d
+             WHERE d.fuente_id = MAX(f.id))::int AS n_documentos
+      FROM cargo c
+      JOIN persona p ON p.id = c.persona_id
+      JOIN fuente f ON f.id = p.fuente_id
+     WHERE c.camara IS NOT NULL
+     GROUP BY c.camara
+     ORDER BY c.camara
+  `);
+}
+
+/** Grupos parlamentarios de una cámara, con cuántos miembros tiene cada uno. */
+export async function gruposDeCamara(camara: Camara): Promise<GrupoConMiembros[]> {
+  return consultar<GrupoConMiembros>(
+    `
+    SELECT g.id, g.nombre, g.siglas,
+           COUNT(DISTINCT c.persona_id)::int AS n_miembros
+      FROM grupo_parlamentario g
+      LEFT JOIN cargo c ON c.grupo_id = g.id
+     WHERE g.camara = $1
+     GROUP BY g.id, g.nombre, g.siglas
+     ORDER BY n_miembros DESC, g.nombre
+  `,
+    [camara],
+  );
+}
+
+/** Representantes de una cámara, opcionalmente filtrados por nombre. */
+export async function representantes(
+  camara: Camara,
+  busqueda = "",
+  limite = 400,
+): Promise<Representante[]> {
+  return consultar<Representante>(
+    `
+    SELECT p.id, p.nombre_completo, c.denominacion, c.circunscripcion,
+           g.nombre AS grupo,
+           c.fecha_alta::text AS fecha_alta,
+           f.nombre AS fuente_nombre,
+           p.url_ficha_oficial AS url_ficha
+      FROM cargo c
+      JOIN persona p ON p.id = c.persona_id
+      JOIN fuente f ON f.id = p.fuente_id
+      LEFT JOIN grupo_parlamentario g ON g.id = c.grupo_id
+     WHERE c.camara = $1
+       AND ($2 = '' OR p.nombre_completo ILIKE '%' || $2 || '%'
+            OR COALESCE(c.circunscripcion, '') ILIKE '%' || $2 || '%'
+            OR COALESCE(g.nombre, '') ILIKE '%' || $2 || '%')
+     ORDER BY p.nombre_completo
+     LIMIT $3
+  `,
+    [camara, busqueda, limite],
+  );
+}
