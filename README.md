@@ -250,7 +250,7 @@ dependen de que el modelo obedezca; esta comprobación, no.
 | BOE | ✅ API pública, sin clave | Citar fuente y fecha de actualización |
 | INE | ✅ API pública, sin clave | Citar al INE; las cifras pueden revisarse |
 | Congreso | ⚠️ Filtra servidores en la nube | Citar fuente **y fecha de última actualización** |
-| Senado | ❌ Sin verificar | Por determinar |
+| Senado | ❌ Sin verificar | **Desconocidas** — ver abajo |
 
 El Congreso **no usa una licencia estándar**: exige citar la fuente y la fecha
 de última actualización, y no desnaturalizar el contenido. Por eso la interfaz
@@ -306,3 +306,35 @@ los diputados en activo con su grupo parlamentario y circunscripción.
 **Limitación conocida de la fuente:** el Congreso no asigna un identificador
 propio a cada diputado, solo el nombre. Se usa el nombre como identificador,
 lo que fallaría con dos personas homónimas en la misma legislatura.
+
+
+## Sobre el Senado
+
+**No hay conector del Senado, y es deliberado.**
+
+Su web está tras el mismo filtro que la del Congreso y devuelve 403 desde
+servidores en la nube, incluido su propio `robots.txt`. La diferencia con el
+Congreso es decisiva:
+
+| | Congreso | Senado |
+|---|---|---|
+| ¿Se pudo leer su `robots.txt`? | Sí | **No** |
+| ¿Permite el acceso automatizado? | Sí, comprobado | **No se sabe** |
+| ¿Se conocen sus condiciones de uso? | Sí | **No** |
+
+Del Congreso sabemos que no restringe sus datos abiertos, así que su conector
+se puede escribir con la conciencia tranquila. Del Senado **no sabemos nada**:
+ni qué publica, ni en qué formato, ni bajo qué condiciones, ni si permite el
+acceso automatizado.
+
+Escribir un conector en esas circunstancias sería inventarse la fuente y
+asumir un permiso que nadie ha comprobado. Así que no se ha escrito.
+
+**Cómo desbloquearlo:** ejecuta el diagnóstico desde tu ordenador.
+
+```bash
+cd ingesta && ../.venv/bin/python -m politica360.cli diagnostico
+```
+
+Si el Senado responde desde tu conexión, podremos leer sus condiciones y su
+catálogo, y entonces sí construir el conector sobre algo real.
