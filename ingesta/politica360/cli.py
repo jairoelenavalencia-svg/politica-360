@@ -186,6 +186,42 @@ def cmd_preguntar(args) -> int:
     return 0
 
 
+def cmd_verificar(args) -> int:
+    from .ia.verificador import CONTRADICHA, SIN_EVIDENCIA, verificar
+
+    r = verificar(" ".join(args.afirmacion), limite=args.fragmentos)
+
+    print(f"\n  Afirmación: «{r.afirmacion}»")
+    print(f"  {'=' * 60}")
+    print(f"  {r.etiqueta.upper()}")
+    print(f"  {'=' * 60}\n")
+    for linea in r.explicacion.split("\n"):
+        print(f"  {linea}")
+
+    if r.apoyos:
+        print(f"\n  Fragmentos que la respaldan ({len(r.apoyos)}):")
+        for e in r.apoyos[:3]:
+            print(f"    · {e.fragmento.identificador}: {e.motivo[:80]}")
+    if r.contradicciones:
+        print(f"\n  Fragmentos que dicen lo contrario ({len(r.contradicciones)}):")
+        for e in r.contradicciones[:3]:
+            print(f"    · {e.fragmento.identificador}: {e.motivo[:80]}")
+
+    documentos = r.documentos()
+    if documentos:
+        print(f"\n  Documentos consultados ({len(documentos)}):")
+        for d in documentos:
+            print(f"    · {d['identificador']} — {(d['titulo'] or '')[:58]}")
+            print(f"      {d['url']}")
+    elif r.veredicto == SIN_EVIDENCIA:
+        print("\n  No se ha encontrado ningún documento relacionado.")
+
+    for aviso in r.avisos:
+        print(f"\n  Aviso: {aviso[:160]}")
+    print()
+    return 0
+
+
 def cmd_reiniciar(args) -> int:
     """Vacía los datos. SOLO para desarrollo.
 
@@ -256,6 +292,13 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--fragmentos", type=int, default=6,
                     help="Cuántos fragmentos recuperar como contexto.")
     pr.set_defaults(func=cmd_preguntar)
+
+    ve = sub.add_parser("verificar",
+                        help="Ver qué dicen los documentos sobre una afirmación")
+    ve.add_argument("afirmacion", nargs="+", help="La afirmación, entre comillas.")
+    ve.add_argument("--fragmentos", type=int, default=8,
+                    help="Cuántos fragmentos analizar.")
+    ve.set_defaults(func=cmd_verificar)
 
     r = sub.add_parser("reiniciar", help="Vaciar los datos (solo desarrollo)")
     r.add_argument("--si-estoy-seguro", action="store_true")
