@@ -330,10 +330,15 @@ acceso automatizado.
 Escribir un conector en esas circunstancias sería inventarse la fuente y
 asumir un permiso que nadie ha comprobado. Así que no se ha escrito.
 
-**Cómo desbloquearlo:** ejecuta el diagnóstico desde tu ordenador.
+**Cómo desbloquearlo:** ejecuta el diagnóstico desde tu ordenador. No hace
+falta instalar la base de datos ni nada más: solo Python y `requests`.
 
 ```bash
-cd ingesta && ../.venv/bin/python -m politica360.cli diagnostico
+pip install requests
+```
+
+```bash
+python comprobar-fuentes.py
 ```
 
 Si el Senado responde desde tu conexión, podremos leer sus condiciones y su

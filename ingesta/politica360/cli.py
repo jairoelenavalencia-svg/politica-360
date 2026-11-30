@@ -123,42 +123,9 @@ def cmd_fragmentar(args) -> int:
 
 def cmd_diagnostico(_args) -> int:
     """Comprueba, desde ESTA máquina, qué fuentes oficiales responden."""
-    from .diagnostico import comprobar_todas
+    from .diagnostico import comprobar_todas, informe
 
-    print("\n  POLÍTICA 360 — diagnóstico de fuentes oficiales")
-    print(f"  {'=' * 62}")
-    print("  Comprobando desde esta máquina y esta conexión.\n")
-
-    resultados = comprobar_todas()
-    accesibles = 0
-
-    for r in resultados:
-        marca = "✓" if r.alcanzable else "✗"
-        print(f"  {marca} {r.fuente.nombre}")
-        print(f"      {r.detalle}")
-        if r.robots_legible is False:
-            print("      robots.txt: no se ha podido leer.")
-        elif r.robots_permite is True:
-            print(f"      robots.txt: permite {r.fuente.ruta_datos}")
-        elif r.robots_permite is False:
-            print(f"      robots.txt: NO permite {r.fuente.ruta_datos} "
-                  f"— no se debe descargar.")
-        if r.fuente.notas:
-            print(f"      Nota: {r.fuente.notas}")
-        print()
-        if r.alcanzable:
-            accesibles += 1
-
-    print(f"  {'=' * 62}")
-    print(f"  Accesibles desde aquí: {accesibles} de {len(resultados)}\n")
-
-    bloqueadas = [r.fuente.codigo for r in resultados
-                  if r.codigo_http == 403]
-    if bloqueadas:
-        print("  Las fuentes con 403 filtran por dirección de origen. Si estás")
-        print("  ejecutando esto en tu ordenador y aun así fallan, la vía")
-        print("  correcta es escribir al organismo pidiendo acceso para")
-        print("  reutilización. No se deben esquivar sus controles.\n")
+    informe(comprobar_todas())
     return 0
 
 
