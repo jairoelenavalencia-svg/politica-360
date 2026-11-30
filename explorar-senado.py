@@ -1,28 +1,31 @@
 #!/usr/bin/env python3
-"""Averigua cómo sirve el Senado sus datos de votaciones e iniciativas.
+"""Mapea el servlet de datos abiertos del Senado.
 
-De dónde sale esto
-------------------
-Las ejecuciones anteriores desde una conexión doméstica dejaron esto claro:
+El hallazgo
+-----------
+Rastreando el HTML de la página de votaciones apareció esto:
 
-  · Su robots.txt permite /web/relacionesciudadanos/, /legis15/, /opendata/
-    y /contratos/.
-  · La sección de enmiendas y vetos SÍ enlaza ficheros, con este patrón:
-    /legis15/expedientes/621/enmiendas/global_enmiendas_vetos_15_621000001.xml
-  · Las secciones de votaciones, iniciativas y mociones devuelven páginas
-    enormes (hasta 3,7 MB) pero sin un solo enlace a ficheros. Los datos
-    están dentro, servidos de otra manera.
+    /web/ficopendataservlet?legis=15&tipoFich=12&tipoEx=610&numEx=000001
 
-Este programa busca cómo. Rastrea en el HTML completo —no solo en los
-enlaces— cualquier rastro de rutas de datos: llamadas de JavaScript,
-atributos "data-", formularios y direcciones sueltas entre comillas.
+`ficopendataservlet` = fichero + opendata + servlet. Es el punto por el que
+el Senado entrega sus datos, y no está documentado en la parte visible de su
+catálogo: solo aparece dentro del HTML de las páginas.
+
+Los parámetros parecen ser:
+    legis     legislatura (15 = actual)
+    tipoFich  qué tipo de fichero se pide (12 aparece en votaciones)
+    tipoEx    tipo de expediente (600, 610, 621…)
+    numEx     número de expediente, con ceros a la izquierda
+
+Este programa prueba varios valores de `tipoFich` para averiguar qué
+devuelve cada uno, y así poder construir el conector sobre algo conocido.
 
 Cómo se usa
 -----------
     python explorar-senado.py
 
-Solo necesita Python y `requests`. Es de solo lectura y descarga cuatro
-páginas, con pausa entre ellas.
+Solo necesita Python y `requests`. Es de solo lectura. Hace unas 16
+peticiones con pausa entre ellas, nada más.
 """
 from __future__ import annotations
 
@@ -30,7 +33,6 @@ import re
 import sys
 import time
 import urllib.robotparser
-from collections import Counter
 
 try:
     import requests
@@ -40,44 +42,47 @@ except ImportError:
     raise SystemExit(1)
 
 BASE = "https://www.senado.es"
+SERVLET = "/web/ficopendataservlet"
 AGENTE = ("Politica360/0.1 (plataforma ciudadana de informacion politica; "
           "+https://github.com/jairoelenavalencia-svg/politica-360)")
 PAUSA = 1.5
 
-CATALOGO = "/web/relacionesciudadanos/datosabiertos/catalogodatos"
-
-# Las páginas que tienen los datos escondidos.
-PAGINAS = [
-    ("Votaciones", f"{CATALOGO}/votaciones/index.html"),
-    ("Iniciativas", f"{CATALOGO}/iniciativas/index.html"),
-    ("Mociones", f"{CATALOGO}/mociones/index.html"),
-    ("Enmiendas y vetos (referencia: esta SÍ funciona)",
-     f"{CATALOGO}/enmiendasvetos/index.html"),
+# Combinaciones vistas en el HTML del propio Senado.
+CONOCIDAS = [
+    {"legis": 15, "tipoFich": 12, "tipoEx": 610, "numEx": "000001"},
+    {"legis": 15, "tipoFich": 12, "tipoEx": 600, "numEx": "000002"},
 ]
 
-# Cualquier cadena entrecomillada que parezca una ruta de datos del Senado.
-PATRON_RUTAS = re.compile(
-    r'["\'(]((?:https?://www\.senado\.es)?/(?:legis\d+|opendata|datosabiertos|'
-    r'contratos|web/wcm)[^"\'()\s<>]{4,160})', re.IGNORECASE)
-
-# Ficheros de datos aparezcan donde aparezcan, no solo en href.
-PATRON_FICHEROS = re.compile(
-    r'((?:https?://[^"\'\s<>]+|/[^"\'\s<>]+)\.(?:xml|json|csv|zip))',
-    re.IGNORECASE)
-
-# Llamadas típicas de carga dinámica.
-PATRON_AJAX = re.compile(
-    r'(?:url|action|src|data-url|href)\s*[:=]\s*["\']([^"\']{6,160})["\']',
-    re.IGNORECASE)
+# Tipos de fichero a tantear. El 12 es el único confirmado.
+TIPOS_FICHERO = [1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 20]
 
 
-def pedir(ruta: str):
-    url = ruta if ruta.startswith("http") else BASE + ruta
+def pedir(parametros: dict):
     time.sleep(PAUSA)
     try:
-        return requests.get(url, timeout=60, headers={"User-Agent": AGENTE})
+        return requests.get(BASE + SERVLET, params=parametros, timeout=45,
+                            headers={"User-Agent": AGENTE})
     except requests.RequestException as e:
         return f"no se pudo conectar ({type(e).__name__})"
+
+
+def describir(r) -> str:
+    """Resume qué ha devuelto el servidor sin volcar medio fichero."""
+    tipo = r.headers.get("Content-Type", "?").split(";")[0]
+    tam = len(r.content)
+    muestra = r.text[:200].replace("\n", " ").replace("\r", " ")
+    muestra = re.sub(r"\s+", " ", muestra).strip()
+
+    if "<html" in r.text[:600].lower():
+        titulo = re.search(r"<title[^>]*>(.*?)</title>", r.text[:3000],
+                           re.IGNORECASE | re.DOTALL)
+        etiqueta = titulo.group(1).strip()[:70] if titulo else "sin título"
+        return f"HTML ({tam} bytes) — «{etiqueta}» — probablemente no hay datos"
+
+    etiqueta = re.search(r"<\s*([A-Za-z_][\w:.-]*)", r.text[:600])
+    raiz = etiqueta.group(1) if etiqueta else "?"
+    return (f"{tipo} ({tam} bytes) — raíz <{raiz}>\n"
+            f"        {muestra[:150]}")
 
 
 def titulo(texto: str) -> None:
@@ -85,79 +90,56 @@ def titulo(texto: str) -> None:
     print("-" * 68)
 
 
-def familia(ruta: str) -> str:
-    """Agrupa rutas parecidas: .../621000001.xml y .../621000002.xml juntas."""
-    sin_numeros = re.sub(r"\d+", "N", ruta)
-    return sin_numeros[:96]
-
-
-def analizar(nombre: str, ruta: str, robots) -> None:
-    titulo(f"Página: {nombre}")
-    if robots is not None and not robots.can_fetch(AGENTE, BASE + ruta):
-        print("  robots.txt no permite esta página. Saltada.")
-        return
-
-    r = pedir(ruta)
-    if isinstance(r, str):
-        print(f"  {r}")
-        return
-    if r.status_code != 200:
-        print(f"  código {r.status_code}")
-        return
-
-    texto = r.text
-    print(f"  {len(r.content)} bytes descargados")
-
-    ficheros = sorted(set(PATRON_FICHEROS.findall(texto)))
-    if ficheros:
-        print(f"\n  FICHEROS DE DATOS ({len(ficheros)}), agrupados por patrón:")
-        for patron, veces in Counter(familia(f) for f in ficheros).most_common(10):
-            print(f"      {veces:4d} x  {patron}")
-        print("\n      Ejemplos reales:")
-        for f in ficheros[:3]:
-            print(f"        {f[:100]}")
-    else:
-        print("\n  No hay ficheros de datos en el HTML.")
-
-    rutas = sorted(set(m for m in PATRON_RUTAS.findall(texto)))
-    if rutas:
-        print(f"\n  RUTAS DEL SENADO ({len(rutas)}), agrupadas:")
-        for patron, veces in Counter(familia(x) for x in rutas).most_common(12):
-            print(f"      {veces:4d} x  {patron}")
-
-    ajax = sorted(set(a for a in PATRON_AJAX.findall(texto)
-                      if not a.startswith(("#", "javascript:", "mailto:"))
-                      and not a.endswith((".css", ".png", ".jpg", ".gif",
-                                          ".svg", ".ico", ".woff", ".woff2"))))
-    interesantes = [a for a in ajax
-                    if re.search(r"legis|opendata|dato|xml|json|busqueda|"
-                                 r"consulta|ficha|expediente", a, re.IGNORECASE)]
-    if interesantes:
-        print(f"\n  POSIBLES LLAMADAS DE CARGA ({len(interesantes)}):")
-        for a in interesantes[:12]:
-            print(f"      {a[:100]}")
-
-
 def main() -> int:
     print("\n" + "=" * 68)
-    print("  POLÍTICA 360 — cómo sirve el Senado sus datos")
+    print("  POLÍTICA 360 — mapa del servlet de datos del Senado")
     print("=" * 68)
-    print("  Solo lectura. Cuatro páginas, con pausa. Tarda ~1 minuto.")
+    print("  Solo lectura. Unas 16 peticiones, con pausa entre ellas.")
 
     titulo("robots.txt")
-    r = pedir("/robots.txt")
-    robots = None
-    if isinstance(r, str) or r.status_code != 200:
-        estado = r if isinstance(r, str) else f"código {r.status_code}"
-        print(f"  No se ha podido leer ({estado}). No se descargará nada.")
+    try:
+        r = requests.get(f"{BASE}/robots.txt", timeout=30,
+                         headers={"User-Agent": AGENTE})
+    except requests.RequestException as e:
+        print(f"  No se pudo leer: {e}. No se continúa.")
         return 1
+    if r.status_code != 200:
+        print(f"  No se pudo leer (código {r.status_code}). No se continúa.")
+        return 1
+
     robots = urllib.robotparser.RobotFileParser()
     robots.parse(r.text.splitlines())
-    print(f"  Leído ({len(r.text)} caracteres). "
-          f"/legis15/ {'permitido' if robots.can_fetch(AGENTE, BASE + '/legis15/') else 'PROHIBIDO'}")
+    permitido = robots.can_fetch(AGENTE, BASE + SERVLET)
+    print(f"  {SERVLET}  {'permitido' if permitido else 'PROHIBIDO'}")
+    if not permitido:
+        print("\n  robots.txt no permite este servlet. No se consulta.")
+        return 1
 
-    for nombre, ruta in PAGINAS:
-        analizar(nombre, ruta, robots)
+    titulo("1. Combinaciones que aparecen en su propio HTML")
+    for parametros in CONOCIDAS:
+        r = pedir(parametros)
+        etiqueta = (f"tipoFich={parametros['tipoFich']} "
+                    f"tipoEx={parametros['tipoEx']} "
+                    f"numEx={parametros['numEx']}")
+        if isinstance(r, str):
+            print(f"  [{etiqueta}] {r}")
+        elif r.status_code != 200:
+            print(f"  [{etiqueta}] código {r.status_code}")
+        else:
+            print(f"  [{etiqueta}] {describir(r)}")
+
+    titulo("2. Qué devuelve cada tipo de fichero")
+    print("  (mismo expediente, cambiando solo tipoFich)\n")
+    for tipo_fich in TIPOS_FICHERO:
+        parametros = {"legis": 15, "tipoFich": tipo_fich,
+                      "tipoEx": 610, "numEx": "000001"}
+        r = pedir(parametros)
+        if isinstance(r, str):
+            print(f"  tipoFich={tipo_fich:<3} {r}")
+        elif r.status_code != 200:
+            print(f"  tipoFich={tipo_fich:<3} código {r.status_code}")
+        else:
+            print(f"  tipoFich={tipo_fich:<3} {describir(r)}")
 
     print("\n" + "=" * 68)
     print("  Copia todo este resultado y pégalo en la conversación.")
