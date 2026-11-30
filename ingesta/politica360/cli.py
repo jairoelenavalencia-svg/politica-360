@@ -1,0 +1,170 @@
+"""Línea de comandos de Política 360.
+
+Ejemplos:
+
+    python -m politica360.cli estado
+    python -m politica360.cli boe --dias 3
+    python -m politica360.cli boe --fecha 2026-11-27 --limite 10
+    python -m politica360.cli ine --periodos 40
+    python -m politica360.cli reiniciar --si-estoy-seguro
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import date, datetime
+
+from . import db
+from .conectores.base import ErrorFuente
+from .conectores.boe import ConectorBOE
+from .conectores.ine import ConectorINE
+
+CONECTORES = {"boe": ConectorBOE, "ine": ConectorINE}
+
+
+def _fecha(texto: str) -> date:
+    try:
+        return datetime.strptime(texto, "%Y-%m-%d").date()
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"'{texto}' no es una fecha válida. Usa el formato AAAA-MM-DD.")
+
+
+def _informe(nombre: str, cuenta: dict, avisos: list[str]) -> None:
+    print(f"\n  Resultado de {nombre}")
+    print(f"  {'-' * 46}")
+    print(f"  Estado .............. {cuenta.get('estado', '?')}")
+    print(f"  Examinados .......... {cuenta.get('examinados', 0)}")
+    print(f"  Nuevos .............. {cuenta.get('nuevos', 0)}")
+    print(f"  Modificados ......... {cuenta.get('modificados', 0)}")
+    print(f"  Sin cambios ......... {cuenta.get('sin_cambios', 0)}")
+    print(f"  Errores ............. {cuenta.get('errores', 0)}")
+    if avisos:
+        print(f"\n  Avisos ({len(avisos)}):")
+        for a in avisos[:10]:
+            print(f"    · {a[:200]}")
+        if len(avisos) > 10:
+            print(f"    ... y {len(avisos) - 10} más")
+    print()
+
+
+def cmd_estado(_args) -> int:
+    print("\n  POLÍTICA 360 — estado del sistema")
+    print(f"  {'=' * 46}\n")
+    print("  Base de datos:")
+    for linea in db.comprobar_conexion().splitlines():
+        print(f"    {linea}")
+
+    try:
+        with db.conexion() as con:
+            filas = db.todos(con, "SELECT * FROM v_estado_fuentes")
+            if not filas:
+                print("\n  Fuentes: ninguna registrada todavía.")
+                return 0
+            print("\n  Fuentes registradas:")
+            for f in filas:
+                ultima = f["ultima_consulta_ok"]
+                ultima_txt = (ultima.strftime("%Y-%m-%d %H:%M")
+                              if ultima else "nunca")
+                print(f"    · {f['codigo']:10s} {f['n_documentos']:>7} docs  "
+                      f"última consulta OK: {ultima_txt}  "
+                      f"[{f['ultimo_estado'] or 'sin ejecuciones'}]")
+
+            series = db.uno(con, """
+                SELECT COUNT(*) AS n_series,
+                       (SELECT COUNT(*) FROM valor_serie WHERE es_vigente) AS n_valores
+                  FROM serie_estadistica
+            """)
+            print(f"\n  Series estadísticas: {series['n_series']} "
+                  f"({series['n_valores']} valores vigentes)")
+    except Exception as e:  # noqa: BLE001
+        print(f"\n  No se pudo leer el estado: {e}")
+        return 1
+    print()
+    return 0
+
+
+def cmd_boe(args) -> int:
+    conector = ConectorBOE()
+    try:
+        cuenta = conector.ejecutar(
+            fecha=args.fecha, dias=args.dias,
+            limite_por_dia=args.limite, con_texto=not args.sin_texto)
+    except ErrorFuente as e:
+        print(f"\n  ERROR con la fuente BOE: {e}\n", file=sys.stderr)
+        return 1
+    _informe("BOE", cuenta, conector.avisos)
+    return 0
+
+
+def cmd_ine(args) -> int:
+    conector = ConectorINE()
+    try:
+        cuenta = conector.ejecutar(periodos=args.periodos, claves=args.clave)
+    except ErrorFuente as e:
+        print(f"\n  ERROR con la fuente INE: {e}\n", file=sys.stderr)
+        return 1
+    _informe("INE", cuenta, conector.avisos)
+    return 0
+
+
+def cmd_reiniciar(args) -> int:
+    """Vacía los datos. SOLO para desarrollo.
+
+    Existe porque el histórico está protegido por triggers: en desarrollo hay
+    que poder empezar de cero tras corregir un conector.
+    """
+    if not args.si_estoy_seguro:
+        print("\n  Este comando BORRA todos los datos recopilados.")
+        print("  Si es lo que quieres, repítelo con --si-estoy-seguro\n")
+        return 1
+    with db.conexion() as con:
+        db.ejecutar(con, "ALTER TABLE documento_version DISABLE TRIGGER USER")
+        for tabla in ("fragmento", "documento_version", "documento",
+                      "valor_serie", "serie_estadistica",
+                      "voto", "votacion", "iniciativa", "cargo",
+                      "ejecucion_ingesta", "fuente"):
+            db.ejecutar(con, f"DELETE FROM {tabla}")
+        db.ejecutar(con, "ALTER TABLE documento_version ENABLE TRIGGER USER")
+        con.commit()
+    print("\n  Base de datos vaciada. El esquema sigue intacto.\n")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(
+        prog="politica360",
+        description="Recopilación de información oficial para Política 360.")
+    sub = p.add_subparsers(dest="comando", required=True)
+
+    sub.add_parser("estado", help="Comprobar la base de datos y las fuentes"
+                   ).set_defaults(func=cmd_estado)
+
+    b = sub.add_parser("boe", help="Recopilar el Boletín Oficial del Estado")
+    b.add_argument("--fecha", type=_fecha, default=None,
+                   help="Día final (AAAA-MM-DD). Por defecto, hoy.")
+    b.add_argument("--dias", type=int, default=1,
+                   help="Cuántos días hacia atrás recopilar.")
+    b.add_argument("--limite", type=int, default=None,
+                   help="Tope de disposiciones por día (para pruebas).")
+    b.add_argument("--sin-texto", action="store_true",
+                   help="No descargar el texto completo de cada disposición.")
+    b.set_defaults(func=cmd_boe)
+
+    i = sub.add_parser("ine", help="Recopilar indicadores del INE")
+    i.add_argument("--periodos", type=int, default=60,
+                   help="Cuántos periodos recientes pedir de cada serie.")
+    i.add_argument("--clave", action="append", default=None,
+                   help="Limitar a una clave del catálogo (repetible).")
+    i.set_defaults(func=cmd_ine)
+
+    r = sub.add_parser("reiniciar", help="Vaciar los datos (solo desarrollo)")
+    r.add_argument("--si-estoy-seguro", action="store_true")
+    r.set_defaults(func=cmd_reiniciar)
+
+    args = p.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
