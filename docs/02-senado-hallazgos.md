@@ -110,10 +110,63 @@ https://www.senado.es/contratos/xml/menores/lista_menores_2024.xml  … y 2025
 **Se puede construir ya:** contratos (2017-2025) y enmiendas y vetos de la
 legislatura XV. Ambos en XML, con patrón de direcciones regular.
 
-**Falta averiguar:** cómo se sirven votaciones, iniciativas y mociones, que
-es lo que de verdad interesa para seguir la actividad parlamentaria.
+**RESUELTO** — así se sirven votaciones, senadores y sesiones.
 
 **Falta leer:** sus condiciones de reutilización, bloqueadas por un error de
 su propio servidor.
 
 **No sirve para el proyecto:** `chis1.xml`, por ser fondo histórico.
+
+
+---
+
+## El servlet de datos abiertos (el hallazgo importante)
+
+Las páginas de votaciones no enlazaban ficheros porque el Senado **no los
+enlaza**: los entrega a través de un programa en su servidor que no aparece
+en ninguna parte visible de su catálogo. Estaba incrustado en el HTML de la
+página de votaciones:
+
+```
+https://www.senado.es/web/ficopendataservlet?legis=15&tipoFich=12&tipoEx=610&numEx=000001
+```
+
+`ficopendataservlet` = fichero + opendata + servlet. Su `robots.txt` lo
+permite expresamente.
+
+**Parámetros**
+
+| Parámetro | Significado |
+|---|---|
+| `legis` | número de legislatura (15 es la actual) |
+| `tipoFich` | qué información se pide (ver tabla) |
+| `tipoEx` | tipo de expediente (600, 610, 621…) |
+| `numEx` | número de expediente, con ceros a la izquierda |
+
+**Qué entrega cada `tipoFich`**, comprobado el 30/11/2026:
+
+| tipoFich | Etiqueta raíz | Tamaño | Contenido | ¿Necesita expediente? |
+|---|---|---|---|---|
+| 1, 2, 11 | — | 0 bytes | vacío | — |
+| 3 | `<fichaExpediente>` | 7 KB | Ficha de un expediente | Sí |
+| 4 | `<GruposYpartidos>` | 12 KB | Grupos parlamentarios y partidos | No |
+| 5 | `<Organigrama>` | 53 KB | Organigrama del Senado | No |
+| **6** | `<legislatura>` | 125 KB | **Legislatura y sus senadores** | No |
+| **10** | `<senadores1977>` | 1,2 MB | **Todos los senadores desde 1977** | No |
+| **12** | `<iniciativaVotaciones>` | 1 KB | **Votaciones de una iniciativa** | Sí |
+| 13 | `<sesionPlenaria>` | 1 KB | Una sesión plenaria | Sí |
+| **14** | `<listaSesionesPlenarias>` | 53 KB | **Lista de sesiones plenarias** | No |
+| **20** | `<hemiciclo>` | 26 KB | **Distribución de escaños** | No |
+
+Los valores van en `CDATA`, y el hemiciclo trae la marca de generación en un
+atributo: `fecha_informe="30/11/26 10:26:37,092058000 +01:00"`.
+
+**Cómo usarlo**
+
+```bash
+cd ingesta && ../.venv/bin/python -m politica360.cli senado
+```
+
+Trae grupos, organigrama, senadores de la legislatura, sesiones plenarias,
+escaños y el histórico desde 1977. Los tipos que necesitan expediente quedan
+fuera de la recopilación general y se piden uno a uno.

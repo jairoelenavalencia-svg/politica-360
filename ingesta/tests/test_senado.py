@@ -1,0 +1,165 @@
+"""Pruebas del conector del Senado.
+
+Su web rechaza las conexiones desde servidores en la nube, así que estas
+pruebas no tocan la red. Lo que comprueban es la interpretación de los datos,
+que es donde está el riesgo.
+
+Los XML de ejemplo reproducen las estructuras REALES observadas el
+30/11/2026 contra el servlet del Senado: las etiquetas raíz, el uso de CDATA
+y el formato de la marca de tiempo del hemiciclo.
+"""
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from politica360.conectores.base import ErrorFuente
+from politica360.conectores.senado import (TIPOS, TIPOS_GLOBALES,
+                                           ConectorSenado, _a_diccionario,
+                                           _fecha_informe, _texto)
+
+# Estructura real: raíz <legislatura>, CDATA en los valores.
+XML_LEGISLATURA = """<?xml version="1.0" encoding="UTF-8"?>
+<legislatura>
+  <numLeg><![CDATA[15]]></numLeg>
+  <numLegRomano><![CDATA[XV Legislatura]]></numLegRomano>
+  <senador>
+    <nombre><![CDATA[FERNANDO]]></nombre>
+    <apellidos><![CDATA[ABAD BECQUER]]></apellidos>
+    <grupo><![CDATA[GRUPO PARLAMENTARIO EJEMPLO]]></grupo>
+    <circunscripcion><![CDATA[Madrid]]></circunscripcion>
+  </senador>
+  <senador>
+    <nombre><![CDATA[MARIA]]></nombre>
+    <apellidos><![CDATA[GARCIA LOPEZ]]></apellidos>
+    <grupo><![CDATA[GRUPO PARLAMENTARIO EJEMPLO]]></grupo>
+  </senador>
+</legislatura>
+"""
+
+XML_HEMICICLO = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<hemiciclo legislatura="15" fecha_informe="30/11/26 10:26:37,092058000 +01:00">
+  <escanos><escano numero="1"/></escanos>
+</hemiciclo>
+"""
+
+
+def conector() -> ConectorSenado:
+    return ConectorSenado()
+
+
+# ---------------------------------------------------------------------------
+# Lectura de XML con CDATA
+# ---------------------------------------------------------------------------
+
+def test_lee_valores_dentro_de_cdata():
+    """El Senado mete todos sus valores en CDATA."""
+    raiz = ET.fromstring(XML_LEGISLATURA)
+    assert _texto(raiz.find("numLeg")) == "15"
+    assert _texto(raiz.find("numLegRomano")) == "XV Legislatura"
+
+
+def test_texto_de_nodo_ausente_es_none():
+    assert _texto(None) is None
+
+
+def test_texto_vacio_es_none():
+    assert _texto(ET.fromstring("<a>   </a>")) is None
+
+
+def test_conversion_a_diccionario():
+    raiz = ET.fromstring(XML_LEGISLATURA)
+    senador = _a_diccionario(raiz.find("senador"))
+    assert senador["nombre"] == "FERNANDO"
+    assert senador["apellidos"] == "ABAD BECQUER"
+    assert senador["circunscripcion"] == "Madrid"
+
+
+def test_el_diccionario_conserva_los_atributos():
+    """REGRESIÓN: la fecha del hemiciclo va en un atributo, no en un hijo."""
+    datos = _a_diccionario(ET.fromstring(XML_HEMICICLO))
+    assert datos["legislatura"] == "15"
+    assert datos["fecha_informe"].startswith("30/11/26")
+
+
+def test_el_diccionario_agrupa_etiquetas_repetidas():
+    """Dos <senador> no pueden pisarse el uno al otro."""
+    datos = _a_diccionario(ET.fromstring(XML_LEGISLATURA))
+    assert isinstance(datos["senador"], list)
+    assert len(datos["senador"]) == 2
+
+
+# ---------------------------------------------------------------------------
+# Fecha del informe del hemiciclo
+# ---------------------------------------------------------------------------
+
+def test_fecha_informe_real():
+    """Formato real: '30/11/26 10:26:37,092058000 +01:00'."""
+    f = _fecha_informe("30/11/26 10:26:37,092058000 +01:00")
+    assert f is not None
+    assert (f.day, f.month, f.year) == (30, 11, 2026)
+    assert (f.hour, f.minute) == (10, 26)
+
+
+@pytest.mark.parametrize("entrada", [None, "", "ayer", "2026-11-30"])
+def test_fecha_informe_invalida_es_none(entrada):
+    assert _fecha_informe(entrada) is None
+
+
+# ---------------------------------------------------------------------------
+# Catálogo de tipos
+# ---------------------------------------------------------------------------
+
+def test_los_tipos_globales_existen_en_el_catalogo():
+    for tipo in TIPOS_GLOBALES:
+        assert tipo in TIPOS, f"El tipo {tipo} no está descrito"
+
+
+def test_ningun_tipo_global_necesita_expediente():
+    """Si necesitara expediente, la recopilación general lo omitiría siempre."""
+    for tipo in TIPOS_GLOBALES:
+        assert not TIPOS[tipo].get("necesita_expediente"), (
+            f"El tipo {tipo} necesita expediente y está entre los globales")
+
+
+def test_cada_tipo_declara_su_etiqueta_raiz():
+    """Sin la raíz esperada no se puede detectar una respuesta equivocada."""
+    for numero, definicion in TIPOS.items():
+        for campo in ("clave", "raiz", "nombre"):
+            assert definicion.get(campo), f"Al tipo {numero} le falta '{campo}'"
+
+
+def test_las_claves_no_se_repiten():
+    claves = [d["clave"] for d in TIPOS.values()]
+    assert len(claves) == len(set(claves))
+
+
+# ---------------------------------------------------------------------------
+# Comprobación de que llega lo que se pidió
+# ---------------------------------------------------------------------------
+
+def test_descarga_rechaza_un_tipo_desconocido():
+    with pytest.raises(ErrorFuente, match="desconocido"):
+        conector().descargar(999)
+
+
+def test_descarga_exige_expediente_cuando_hace_falta():
+    """El tipo 12 (votaciones) no tiene sentido sin expediente."""
+    with pytest.raises(ErrorFuente, match="expediente"):
+        conector().descargar(12)
+
+
+# ---------------------------------------------------------------------------
+# Condiciones de uso
+# ---------------------------------------------------------------------------
+
+def test_declara_que_no_conoce_las_condiciones():
+    """Mientras su página de condiciones falle, hay que decirlo, no callarlo."""
+    texto = (conector().condiciones_reutilizacion or "").lower()
+    assert "no ha podido" in texto or "error" in texto
+    assert "cita" in texto
+
+
+def test_la_licencia_no_se_inventa():
+    assert conector().licencia == "Sin determinar"

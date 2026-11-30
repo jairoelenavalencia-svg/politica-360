@@ -28,6 +28,7 @@ seguir el rastro hasta el documento oficial del que salió.
 | Asistente de IA (RAG) | ⚠️ Escrito, sin probar del todo | Necesita Ollama, ver abajo |
 | Verificador documental | ⚠️ Escrito, sin probar del todo | Criterio probado; falta el modelo |
 | Conector del Congreso | ⚠️ Escrito, sin ejecutar | Su CDN filtra los servidores en la nube; ver abajo |
+| Conector del Senado | ⚠️ Escrito, sin ejecutar | Su servlet de datos, mapeado; ver `docs/02-senado-hallazgos.md` |
 
 ---
 
@@ -250,7 +251,7 @@ dependen de que el modelo obedezca; esta comprobación, no.
 | BOE | ✅ API pública, sin clave | Citar fuente y fecha de actualización |
 | INE | ✅ API pública, sin clave | Citar al INE; las cifras pueden revisarse |
 | Congreso | ⚠️ Filtra servidores en la nube | Citar fuente **y fecha de última actualización** |
-| Senado | ❌ Sin verificar | **Desconocidas** — ver abajo |
+| Senado | ⚠️ Conector escrito | **Sin poder leer** (su página da error 500) |
 
 El Congreso **no usa una licencia estándar**: exige citar la fuente y la fecha
 de última actualización, y no desnaturalizar el contenido. Por eso la interfaz
@@ -310,7 +311,9 @@ lo que fallaría con dos personas homónimas en la misma legislatura.
 
 ## Sobre el Senado
 
-**No hay conector del Senado, y es deliberado.**
+**Ya hay conector del Senado**, escrito sobre su servlet de datos abiertos
+una vez localizado y mapeado. El detalle está en
+[`docs/02-senado-hallazgos.md`](docs/02-senado-hallazgos.md).
 
 Su web está tras el mismo filtro que la del Congreso y devuelve 403 desde
 servidores en la nube, incluido su propio `robots.txt`. La diferencia con el

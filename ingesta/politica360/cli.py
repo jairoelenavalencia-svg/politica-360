@@ -121,6 +121,22 @@ def cmd_fragmentar(args) -> int:
     return 0
 
 
+def cmd_senado(args) -> int:
+    from .conectores.senado import ConectorSenado
+
+    conector = ConectorSenado()
+    try:
+        cuenta = conector.ejecutar(legislatura=args.legislatura, tipos=args.tipo)
+    except ErrorFuente as e:
+        print(f"\n  ERROR con la fuente Senado: {e}\n", file=sys.stderr)
+        _ayuda_bloqueo("El Senado")
+        return 1
+    _informe("Senado", cuenta, conector.avisos)
+    if cuenta.get("errores") and not cuenta.get("nuevos"):
+        _ayuda_bloqueo("El Senado")
+    return 0
+
+
 def cmd_diagnostico(_args) -> int:
     """Comprueba, desde ESTA máquina, qué fuentes oficiales responden."""
     from .diagnostico import comprobar_todas, informe
@@ -137,16 +153,16 @@ def cmd_congreso(args) -> int:
         cuenta = conector.ejecutar(secciones=args.seccion)
     except ErrorFuente as e:
         print(f"\n  ERROR con la fuente Congreso: {e}\n", file=sys.stderr)
-        _ayuda_bloqueo()
+        _ayuda_bloqueo("El Congreso")
         return 1
     _informe("Congreso de los Diputados", cuenta, conector.avisos)
     if cuenta.get("errores") and not cuenta.get("nuevos"):
-        _ayuda_bloqueo()
+        _ayuda_bloqueo("El Congreso")
     return 0
 
 
-def _ayuda_bloqueo() -> None:
-    print("  El Congreso rechaza las peticiones que llegan desde centros de")
+def _ayuda_bloqueo(organismo: str = "Esta fuente") -> None:
+    print(f"  {organismo} rechaza las peticiones que llegan desde centros de")
     print("  datos y servidores en la nube. Desde una conexión doméstica")
     print("  normal suele funcionar sin problema.")
     print("  Sus datos abiertos NO prohíben el acceso automatizado: su")
@@ -309,6 +325,13 @@ def main(argv: list[str] | None = None) -> int:
     fr.add_argument("--limite", type=int, default=None,
                     help="Número máximo de documentos a trocear.")
     fr.set_defaults(func=cmd_fragmentar)
+
+    se = sub.add_parser("senado", help="Recopilar datos del Senado")
+    se.add_argument("--legislatura", type=int, default=15,
+                    help="Número de legislatura (15 es la actual).")
+    se.add_argument("--tipo", type=int, action="append", default=None,
+                    help="Tipos de fichero concretos (repetible).")
+    se.set_defaults(func=cmd_senado)
 
     sub.add_parser("diagnostico",
                    help="Comprobar qué fuentes responden desde esta máquina"
