@@ -1,0 +1,100 @@
+name: Actualizar datos oficiales
+
+# ─────────────────────────────────────────────────────────────────────────────
+# IMPORTANTE — ESTE FLUJO NO FUNCIONA HASTA QUE HAYA UNA BASE DE DATOS EN LÍNEA
+#
+# GitHub Actions no guarda nada entre ejecuciones: cada una arranca en una
+# máquina limpia que se destruye al terminar. Para que la recopilación diaria
+# sirva de algo, los datos tienen que ir a una base de datos accesible desde
+# internet.
+#
+# Opciones gratuitas (requieren registrarse, sin tarjeta):
+#   · Neon       — PostgreSQL con pgvector incluido
+#   · Supabase   — PostgreSQL con pgvector incluido
+#
+# Ojo con el espacio: los planes gratuitos rondan los 500 MB y un año de BOE
+# con texto completo ocupa bastante más. Para empezar, conviene guardar en la
+# nube solo los últimos meses y mantener el histórico completo en local.
+#
+# Una vez creada la base de datos, hay que añadir estos secretos en
+# Ajustes → Secrets and variables → Actions:
+#   P360_BD_HOST, P360_BD_NOMBRE, P360_BD_USUARIO, P360_BD_CLAVE
+#
+# Mientras no existan, el flujo se detiene con un mensaje claro en vez de
+# fallar de forma confusa.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  schedule:
+    # Todos los días a las 06:30 UTC (07:30 u 08:30 en la España peninsular,
+    # según la época del año). El BOE ya está publicado a esa hora.
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: "Cuántos días del BOE recopilar"
+        default: "2"
+
+jobs:
+  recopilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Comprobar que hay base de datos configurada
+        env:
+          BD_HOST: ${{ secrets.P360_BD_HOST }}
+        run: |
+          if [ -z "$BD_HOST" ]; then
+            echo "::error::No hay base de datos configurada."
+            echo "Añade los secretos P360_BD_HOST, P360_BD_NOMBRE,"
+            echo "P360_BD_USUARIO y P360_BD_CLAVE en los ajustes del"
+            echo "repositorio. Las instrucciones están al principio de"
+            echo "este fichero."
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r ingesta/requirements.txt
+
+      - name: Recopilar el BOE
+        working-directory: ingesta
+        env:
+          P360_BD_HOST: ${{ secrets.P360_BD_HOST }}
+          P360_BD_NOMBRE: ${{ secrets.P360_BD_NOMBRE }}
+          P360_BD_USUARIO: ${{ secrets.P360_BD_USUARIO }}
+          P360_BD_CLAVE: ${{ secrets.P360_BD_CLAVE }}
+        run: python -m politica360.cli boe --dias "${{ inputs.dias || 2 }}"
+
+      - name: Actualizar indicadores del INE
+        working-directory: ingesta
+        env:
+          P360_BD_HOST: ${{ secrets.P360_BD_HOST }}
+          P360_BD_NOMBRE: ${{ secrets.P360_BD_NOMBRE }}
+          P360_BD_USUARIO: ${{ secrets.P360_BD_USUARIO }}
+          P360_BD_CLAVE: ${{ secrets.P360_BD_CLAVE }}
+        run: python -m politica360.cli ine --periodos 60
+
+      - name: Trocear los documentos nuevos
+        working-directory: ingesta
+        env:
+          P360_BD_HOST: ${{ secrets.P360_BD_HOST }}
+          P360_BD_NOMBRE: ${{ secrets.P360_BD_NOMBRE }}
+          P360_BD_USUARIO: ${{ secrets.P360_BD_USUARIO }}
+          P360_BD_CLAVE: ${{ secrets.P360_BD_CLAVE }}
+        run: python -m politica360.cli fragmentar
+
+      - name: Resumen
+        working-directory: ingesta
+        if: always()
+        env:
+          P360_BD_HOST: ${{ secrets.P360_BD_HOST }}
+          P360_BD_NOMBRE: ${{ secrets.P360_BD_NOMBRE }}
+          P360_BD_USUARIO: ${{ secrets.P360_BD_USUARIO }}
+          P360_BD_CLAVE: ${{ secrets.P360_BD_CLAVE }}
+        run: python -m politica360.cli estado

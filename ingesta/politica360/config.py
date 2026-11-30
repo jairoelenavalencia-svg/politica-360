@@ -53,3 +53,9 @@ PAUSA_ENTRE_PETICIONES = float(os.environ.get("P360_PAUSA", "0.5"))
 DIMENSION_EMBEDDING = 1024
 MODELO_EMBEDDING = os.environ.get("P360_MODELO_EMBEDDING", "bge-m3")
 OLLAMA_URL = os.environ.get("P360_OLLAMA_URL", "http://127.0.0.1:11434")
+
+# Modelo de generación para el asistente. Un modelo de 7-8B necesita unos 6 GB
+# de memoria; con menos de 8 GB de RAM conviene bajar a uno de 3B, a costa de
+# calidad. Sin tarjeta gráfica, una respuesta puede tardar entre 20 segundos y
+# un par de minutos.
+MODELO_GENERACION = os.environ.get("P360_MODELO_GENERACION", "qwen2.5:7b")

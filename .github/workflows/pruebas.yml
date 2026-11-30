@@ -1,0 +1,95 @@
+name: Pruebas
+
+# Se ejecuta en cada cambio. En repositorios públicos, GitHub Actions es
+# gratuito y sin límite de minutos, así que esto no cuesta nada.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  ingesta:
+    name: Ingesta (Python)
+    runs-on: ubuntu-latest
+
+    services:
+      # PostgreSQL con pgvector ya incluido, para no tener que compilarlo.
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: p360
+          POSTGRES_PASSWORD: p360_local
+          POSTGRES_DB: politica360
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r ingesta/requirements.txt
+
+      - name: Aplicar el esquema de la base de datos
+        env:
+          PGPASSWORD: p360_local
+        run: psql -h localhost -U p360 -d politica360 -v ON_ERROR_STOP=1 -f db/schema.sql
+
+      - name: Comprobar que el histórico está protegido
+        env:
+          PGPASSWORD: p360_local
+        # Esta comprobación es el corazón del proyecto: si alguien pudiera
+        # borrar una versión histórica, la trazabilidad sería una promesa
+        # vacía. Se verifica que la base de datos LO IMPIDE de verdad.
+        run: |
+          psql -h localhost -U p360 -d politica360 -v ON_ERROR_STOP=1 <<'SQL'
+            INSERT INTO fuente (codigo,nombre,organismo,url_base)
+              VALUES ('ci','CI','CI','https://ejemplo');
+            INSERT INTO documento (fuente_id,identificador_oficial,tipo,url_original)
+              SELECT id,'CI-1','disposicion','https://ejemplo/1' FROM fuente WHERE codigo='ci';
+            INSERT INTO documento_version (documento_id,numero_version,hash_contenido,contenido_texto)
+              SELECT id,1,'hash','texto' FROM documento WHERE identificador_oficial='CI-1';
+          SQL
+          if psql -h localhost -U p360 -d politica360 -c \
+             "DELETE FROM documento_version WHERE hash_contenido='hash';" 2>/dev/null; then
+            echo "FALLO: se pudo borrar una version historica"; exit 1
+          fi
+          echo "Correcto: la base de datos impide borrar el historico."
+
+      - name: Ejecutar las pruebas
+        working-directory: ingesta
+        run: python -m pytest tests/ -q
+
+  web:
+    name: Web (Next.js)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Instalar dependencias
+        working-directory: web
+        run: npm ci
+
+      - name: Comprobar el código
+        working-directory: web
+        run: npm run lint
+
+      - name: Compilar
+        working-directory: web
+        run: npm run build

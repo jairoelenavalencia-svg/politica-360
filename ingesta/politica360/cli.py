@@ -121,6 +121,71 @@ def cmd_fragmentar(args) -> int:
     return 0
 
 
+def cmd_ia(args) -> int:
+    """Comprueba si el asistente puede funcionar en esta máquina."""
+    from .ia.embeddings import comprobar_ollama
+
+    print("\n  POLÍTICA 360 — estado del asistente")
+    print(f"  {'=' * 46}\n")
+    listo, mensaje = comprobar_ollama()
+    print(f"  {'✓' if listo else '✗'} {mensaje}\n")
+
+    with db.conexion() as con:
+        datos = db.uno(con, """
+            SELECT COUNT(*) AS total,
+                   COUNT(embedding) AS con_vector
+              FROM fragmento
+        """)
+    print(f"  Fragmentos ................ {datos['total']}")
+    print(f"  Con vector generado ....... {datos['con_vector']}")
+    if datos["total"] and not datos["con_vector"]:
+        print("\n  La búsqueda por sentido necesita vectores. Genéralos con:")
+        print("    python -m politica360.cli vectorizar")
+    print()
+    return 0 if listo else 1
+
+
+def cmd_vectorizar(args) -> int:
+    from .ia.embeddings import OllamaNoDisponible, vectorizar_fragmentos
+
+    try:
+        cuenta = vectorizar_fragmentos(limite=args.limite)
+    except OllamaNoDisponible as e:
+        print(f"\n  No se pueden generar los vectores.\n\n  {e}\n",
+              file=sys.stderr)
+        return 1
+    print(f"\n  Vectores generados: {cuenta['vectorizados']} "
+          f"(errores: {cuenta['errores']})\n")
+    return 0
+
+
+def cmd_preguntar(args) -> int:
+    from .ia.asistente import preguntar
+
+    r = preguntar(" ".join(args.pregunta), limite=args.fragmentos)
+
+    print(f"\n  {'=' * 60}")
+    print(f"  {r.texto}")
+    print(f"  {'=' * 60}")
+
+    if r.cifras_sin_respaldo:
+        print(f"\n  Cifras sin respaldo documental: "
+              f"{', '.join(r.cifras_sin_respaldo)}")
+
+    documentos = r.documentos_citados()
+    if documentos:
+        print(f"\n  Documentos consultados ({len(documentos)}):")
+        for d in documentos:
+            print(f"    · {d['identificador']} — {(d['titulo'] or '')[:62]}")
+            print(f"      {d['fuente']} · {d['fecha'] or 'sin fecha'}")
+            print(f"      {d['url']}")
+
+    for aviso in r.avisos:
+        print(f"\n  Aviso: {aviso}")
+    print()
+    return 0
+
+
 def cmd_reiniciar(args) -> int:
     """Vacía los datos. SOLO para desarrollo.
 
@@ -176,6 +241,21 @@ def main(argv: list[str] | None = None) -> int:
     fr.add_argument("--limite", type=int, default=None,
                     help="Número máximo de documentos a trocear.")
     fr.set_defaults(func=cmd_fragmentar)
+
+    sub.add_parser("ia", help="Comprobar si el asistente puede funcionar"
+                   ).set_defaults(func=cmd_ia)
+
+    v = sub.add_parser("vectorizar",
+                       help="Generar los vectores para la búsqueda por sentido")
+    v.add_argument("--limite", type=int, default=None,
+                   help="Número máximo de fragmentos a vectorizar.")
+    v.set_defaults(func=cmd_vectorizar)
+
+    pr = sub.add_parser("preguntar", help="Preguntar al asistente documental")
+    pr.add_argument("pregunta", nargs="+", help="La pregunta, entre comillas.")
+    pr.add_argument("--fragmentos", type=int, default=6,
+                    help="Cuántos fragmentos recuperar como contexto.")
+    pr.set_defaults(func=cmd_preguntar)
 
     r = sub.add_parser("reiniciar", help="Vaciar los datos (solo desarrollo)")
     r.add_argument("--si-estoy-seguro", action="store_true")

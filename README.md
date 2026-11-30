@@ -21,9 +21,10 @@ seguir el rastro hasta el documento oficial del que salió.
 | Conector del BOE | ✅ Probado con datos reales | Sumario diario + texto de cada disposición |
 | Conector del INE | ✅ Probado con datos reales | 4 indicadores económicos |
 | Troceado para búsqueda | ✅ Funcionando | Respeta los párrafos |
-| Pruebas automáticas | ✅ 22 pruebas | Sin tocar la red |
+| Pruebas automáticas | ✅ 42 pruebas | Sin tocar la red |
 | Web | ✅ 5 pantallas | Portada, buscador, economía, fuentes y ficha |
-| Asistente de IA (RAG) | ⬜ Pendiente | Necesita Ollama en local |
+| Automatización | ✅ Flujos de GitHub | Pruebas en cada cambio; datos a diario |
+| Asistente de IA (RAG) | ⚠️ Escrito, sin probar del todo | Necesita Ollama, ver abajo |
 | Verificador documental | ⬜ Pendiente | El último, por ser el de más riesgo |
 | Conector del Congreso | ⚠️ Bloqueado | Ver riesgo R1 |
 
@@ -106,6 +107,43 @@ Ejecutar las pruebas:
 ../.venv/bin/python -m pytest tests/ -q
 ```
 
+### El asistente de IA
+
+Necesita [Ollama](https://ollama.com) corriendo en tu ordenador. Es gratis, no
+envía nada a internet y los modelos se descargan una sola vez.
+
+```bash
+ollama pull bge-m3 && ollama pull qwen2.5:7b
+```
+
+Comprobar si todo está listo:
+
+```bash
+../.venv/bin/python -m politica360.cli ia
+```
+
+Generar los vectores (una vez, y luego solo para los documentos nuevos):
+
+```bash
+../.venv/bin/python -m politica360.cli vectorizar
+```
+
+Preguntar:
+
+```bash
+../.venv/bin/python -m politica360.cli preguntar "qué regula el Real Decreto 1034/2026"
+```
+
+**Sin Ollama el sistema no se rompe**: avisa de que el asistente no está
+disponible y muestra igualmente los documentos oficiales que coinciden con la
+consulta.
+
+⚠️ **Advertencia honesta:** el código del asistente se escribió en un entorno
+sin acceso a Ollama, así que las barreras anti-invención están probadas (42
+pruebas, incluidas las que detectan cifras inventadas), pero la conversación
+real con el modelo **no se ha podido ejecutar todavía**. Hasta que no se
+pruebe en una máquina con Ollama, dalo por verificado solo a medias.
+
 ### La web
 
 Desde la carpeta `web/`, la primera vez:
@@ -182,6 +220,12 @@ silencio. Un dato corrupto que nadie detecta es peor que un error visible.
 el acceso automatizado. No falsificamos identidad para saltarnos esos
 controles: buscamos vías legítimas o lo dejamos documentado como limitación.
 Una plataforma que presume de transparencia no puede construirse a escondidas.
+
+**4. La IA no puede inventarse una cifra.** Antes de mostrar cualquier
+respuesta generada, se comprueba que **todas** las cifras que contiene
+aparecen en los documentos recuperados. Si alguna no aparece, la respuesta se
+bloquea y se muestran los documentos en su lugar. Las instrucciones al modelo
+dependen de que el modelo obedezca; esta comprobación, no.
 
 ---
 
