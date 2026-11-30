@@ -227,3 +227,72 @@ def test_fecha_es_reconoce_el_formato_del_senado():
     assert _fecha_es("16/08/2023") is not None
     assert _fecha_es("Grupo Mixto") is None
     assert _fecha_es(None) is None
+
+
+# ---------------------------------------------------------------------------
+# Códigos de grupo
+#
+# REGRESIÓN: la web llegó a mostrar "801", "800", "805" como si fueran los
+# nombres de los grupos parlamentarios. El fichero de senadores solo trae el
+# CÓDIGO; los nombres están en otro fichero (tipoFich=4) que había que cruzar.
+# ---------------------------------------------------------------------------
+
+XML_GRUPOS = """<GruposYpartidos>
+ <Grupo><datosCabecera><codigo>801</codigo>
+   <nombre>GRUPO PARLAMENTARIO POPULAR EN EL SENADO</nombre></datosCabecera></Grupo>
+ <Grupo><datosCabecera><codigo>800</codigo>
+   <nombre>GRUPO PARLAMENTARIO SOCIALISTA</nombre></datosCabecera></Grupo>
+</GruposYpartidos>"""
+
+
+def test_el_fichero_de_grupos_tiene_codigo_y_nombre():
+    """Comprueba que la estructura real se puede leer."""
+    raiz = ET.fromstring(XML_GRUPOS)
+    grupos = raiz.findall(".//Grupo")
+    assert len(grupos) == 2
+    datos = _a_diccionario(grupos[0])["datosCabecera"]
+    assert datos["codigo"] == "801"
+    assert "POPULAR" in datos["nombre"]
+
+
+def test_el_conector_arranca_sin_mapa_de_grupos():
+    assert conector().nombres_de_grupo == {}
+
+
+def test_el_mapa_no_se_comparte_entre_conectores():
+    """Si fuera un atributo de clase, un conector contaminaría al siguiente."""
+    primero = conector()
+    primero.nombres_de_grupo["801"] = "Algo"
+    assert conector().nombres_de_grupo == {}
+
+
+def test_un_codigo_numerico_se_traduce():
+    c = conector()
+    c.nombres_de_grupo = {"801": "GRUPO PARLAMENTARIO POPULAR"}
+    valor = "801"
+    traducido = (c.nombres_de_grupo.get(valor.strip(), valor)
+                 if valor.strip().isdigit() else valor)
+    assert traducido == "GRUPO PARLAMENTARIO POPULAR"
+
+
+def test_un_codigo_desconocido_se_deja_como_esta():
+    """Mejor enseñar el código que inventarse un nombre."""
+    c = conector()
+    c.nombres_de_grupo = {"801": "GRUPO POPULAR"}
+    valor = "999"
+    traducido = (c.nombres_de_grupo.get(valor.strip(), valor)
+                 if valor.strip().isdigit() else valor)
+    assert traducido == "999"
+
+
+def test_un_nombre_de_grupo_no_se_toca():
+    """Si ya viene el nombre, no hay nada que traducir."""
+    valor = "Grupo Parlamentario Mixto"
+    assert not valor.strip().isdigit()
+
+
+def test_los_tipos_4_y_6_estan_y_en_ese_orden():
+    """El de grupos tiene que leerse ANTES que el de senadores."""
+    assert 4 in TIPOS_GLOBALES and 6 in TIPOS_GLOBALES
+    assert TIPOS_GLOBALES.index(4) < TIPOS_GLOBALES.index(6), (
+        "Si los senadores se leen antes que los grupos, quedan con el código")

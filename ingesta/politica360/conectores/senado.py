@@ -181,6 +181,13 @@ class ConectorSenado(Conector):
     url_condiciones = (f"{BASE}/web/relacionesciudadanos/datosabiertos/"
                        f"catalogodatos/reutilizacion/index.html")
 
+    def __init__(self) -> None:
+        super().__init__()
+        # Código de grupo -> nombre, que se rellena al leer tipoFich=4. El
+        # fichero de senadores solo trae el código, así que sin este mapa la
+        # web mostraría "801" en lugar del nombre del grupo.
+        self.nombres_de_grupo: dict[str, str] = {}
+
     # -- Descarga -----------------------------------------------------------
 
     def descargar(self, tipo_fich: int, *, legislatura: int = LEGISLATURA_ACTUAL,
@@ -223,6 +230,57 @@ class ConectorSenado(Conector):
                 f"y llegó <{raiz.tag}>. El servlet puede haber cambiado.")
 
         return bruto, raiz
+
+    # -- Grupos parlamentarios ---------------------------------------------
+
+    def guardar_grupos(self, con: Any, fuente_id: int,
+                       raiz: ET.Element, cuenta: dict) -> dict[str, str]:
+        """Guarda los grupos y devuelve el mapa código -> nombre.
+
+        Hace falta porque el fichero de senadores (tipoFich=6) solo trae el
+        CÓDIGO del grupo (801, 800...). Sin cruzarlo con este, la web
+        mostraba "801" donde debería poner el nombre del grupo.
+        """
+        mapa: dict[str, str] = {}
+
+        for nodo in raiz.findall(".//Grupo"):
+            registro = _a_diccionario(nodo)
+            # Los datos pueden venir sueltos o dentro de <datosCabecera>.
+            cabecera = registro.get("datosCabecera")
+            datos = cabecera if isinstance(cabecera, dict) else registro
+
+            codigo = _buscar_campo(datos, "codigo", "id")
+            nombre = _buscar_campo(datos, "nombre", "denominacion", "descripcion")
+            if not codigo or not nombre:
+                continue
+            mapa[str(codigo)] = nombre
+
+            # Puede existir ya con el código como nombre, de una pasada
+            # anterior a esta corrección: se busca por ambas vías.
+            grupo = db.uno(con, """
+                SELECT id FROM grupo_parlamentario
+                 WHERE camara='senado' AND (siglas=%s OR nombre=%s OR nombre=%s)
+                 LIMIT 1
+            """, (str(codigo), nombre, str(codigo)))
+
+            if grupo is None:
+                db.ejecutar(con, """
+                    INSERT INTO grupo_parlamentario (camara, nombre, siglas)
+                    VALUES ('senado', %s, %s)
+                """, (nombre, str(codigo)))
+            else:
+                db.ejecutar(con, """
+                    UPDATE grupo_parlamentario SET nombre=%s, siglas=%s
+                     WHERE id=%s
+                """, (nombre, str(codigo), grupo["id"]))
+
+        con.commit()
+        if not mapa:
+            self.avisos.append(
+                "El fichero de grupos no trajo ningún código con su nombre. "
+                "Los senadores quedarán con el código del grupo.")
+            cuenta["errores"] += 1
+        return mapa
 
     # -- Normalización de senadores ----------------------------------------
 
@@ -291,12 +349,19 @@ class ConectorSenado(Conector):
                 cuenta["sin_cambios"] += 1
 
             grupo_nombre = _buscar_campo(registro, "grupo", "Grupo", "GRUPO")
+            # El fichero de senadores trae el código; el nombre está en el de
+            # grupos. Si lo que llega es un número, se traduce.
+            if grupo_nombre and grupo_nombre.strip().isdigit():
+                codigo = grupo_nombre.strip()
+                grupo_nombre = self.nombres_de_grupo.get(codigo, codigo)
+
             grupo_id = None
             if grupo_nombre:
                 grupo = db.uno(con, """
                     SELECT id FROM grupo_parlamentario
-                     WHERE camara='senado' AND legislatura_id IS NULL AND nombre=%s
-                """, (grupo_nombre,))
+                     WHERE camara='senado' AND (nombre=%s OR siglas=%s)
+                     LIMIT 1
+                """, (grupo_nombre, grupo_nombre))
                 if grupo is None:
                     grupo = db.uno(con, """
                         INSERT INTO grupo_parlamentario (camara, nombre)
@@ -394,7 +459,14 @@ class ConectorSenado(Conector):
             clave = "nuevos" if resultado == "nuevo" else resultado
             cuenta[clave] = cuenta.get(clave, 0) + 1
 
-            if tipo_fich == 6:
+            if tipo_fich == 4:
+                self.nombres_de_grupo = self.guardar_grupos(
+                    con, fuente_id, raiz, cuenta)
+            elif tipo_fich == 6:
+                if not self.nombres_de_grupo:
+                    self.avisos.append(
+                        "Se leyeron los senadores sin haber leído antes los "
+                        "grupos: quedarán con el código en vez del nombre.")
                 self.guardar_senadores(con, fuente_id, raiz, cuenta)
 
         return cuenta
