@@ -20,7 +20,6 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-import psycopg
 import requests
 
 from .. import config, db
@@ -91,7 +90,7 @@ class Conector(ABC):
 
     # -- Registro de la fuente y de la ejecución ---------------------------
 
-    def asegurar_fuente(self, con: psycopg.Connection) -> int:
+    def asegurar_fuente(self, con: Any) -> int:
         fila = db.uno(con, "SELECT id FROM fuente WHERE codigo = %s", (self.codigo,))
         if fila:
             db.ejecutar(con, """
@@ -110,7 +109,7 @@ class Conector(ABC):
               self.licencia, self.condiciones_reutilizacion, self.url_condiciones))
         return nueva["id"]
 
-    def abrir_ejecucion(self, con: psycopg.Connection, fuente_id: int,
+    def abrir_ejecucion(self, con: Any, fuente_id: int,
                         parametros: dict) -> int:
         fila = db.uno(con, """
             INSERT INTO ejecucion_ingesta (fuente_id, conector, parametros)
@@ -119,7 +118,7 @@ class Conector(ABC):
         con.commit()
         return fila["id"]
 
-    def cerrar_ejecucion(self, con: psycopg.Connection, ejecucion_id: int,
+    def cerrar_ejecucion(self, con: Any, ejecucion_id: int,
                          fuente_id: int, estado: str, cuenta: dict,
                          mensaje_error: str | None = None) -> None:
         db.ejecutar(con, """
@@ -141,7 +140,7 @@ class Conector(ABC):
 
     def guardar_documento(
         self,
-        con: psycopg.Connection,
+        con: Any,
         *,
         fuente_id: int,
         ejecucion_id: int,
@@ -242,7 +241,7 @@ class Conector(ABC):
     # -- Punto de entrada ---------------------------------------------------
 
     @abstractmethod
-    def recopilar(self, con: psycopg.Connection, fuente_id: int,
+    def recopilar(self, con: Any, fuente_id: int,
                   ejecucion_id: int, **params: Any) -> dict:
         """Lógica propia de cada fuente. Devuelve el recuento."""
 

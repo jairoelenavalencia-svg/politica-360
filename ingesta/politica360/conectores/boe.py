@@ -20,7 +20,6 @@ import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
 from typing import Any, Iterator
 
-import psycopg
 
 from .base import Conector, ErrorFuente
 
@@ -159,7 +158,7 @@ class ConectorBOE(Conector):
 
     # -- Punto de entrada ---------------------------------------------------
 
-    def recopilar(self, con: psycopg.Connection, fuente_id: int,
+    def recopilar(self, con: Any, fuente_id: int,
                   ejecucion_id: int, *, fecha: date | None = None,
                   dias: int = 1, limite_por_dia: int | None = None,
                   con_texto: bool = True, **_: Any) -> dict:

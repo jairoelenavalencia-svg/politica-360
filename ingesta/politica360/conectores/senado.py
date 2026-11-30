@@ -39,7 +39,6 @@ import xml.etree.ElementTree as ET
 from datetime import date, datetime
 from typing import Any
 
-import psycopg
 
 from .. import db
 from .base import Conector, ErrorFuente
@@ -183,7 +182,7 @@ class ConectorSenado(Conector):
 
     # -- Normalización de senadores ----------------------------------------
 
-    def guardar_senadores(self, con: psycopg.Connection, fuente_id: int,
+    def guardar_senadores(self, con: Any, fuente_id: int,
                           raiz: ET.Element, cuenta: dict) -> None:
         """Vuelca los senadores de la legislatura en personas y cargos.
 
@@ -284,7 +283,7 @@ class ConectorSenado(Conector):
 
     # -- Punto de entrada ---------------------------------------------------
 
-    def recopilar(self, con: psycopg.Connection, fuente_id: int,
+    def recopilar(self, con: Any, fuente_id: int,
                   ejecucion_id: int, *, legislatura: int = LEGISLATURA_ACTUAL,
                   tipos: list[int] | None = None, **_: Any) -> dict:
         cuenta = {"examinados": 0, "nuevos": 0, "modificados": 0,

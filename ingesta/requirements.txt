@@ -1,5 +1,9 @@
+# Conector de base de datos preferido.
 psycopg[binary]>=3.2
 requests>=2.32
 pytest>=8.0
 fastapi>=0.115
 uvicorn[standard]>=0.30
+# Respaldo escrito en Python puro: en Windows con Smart App Control, el
+# sistema bloquea la librería binaria de psycopg. pg8000 no tiene binarios.
+pg8000>=1.31

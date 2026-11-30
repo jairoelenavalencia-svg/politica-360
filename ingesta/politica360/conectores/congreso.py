@@ -45,7 +45,6 @@ from datetime import date, datetime
 from typing import Any
 from urllib.parse import urljoin
 
-import psycopg
 
 from .. import db
 from .base import Conector, ErrorFuente
@@ -149,7 +148,7 @@ class ConectorCongreso(Conector):
 
     # -- Normalización de diputados ----------------------------------------
 
-    def guardar_diputados(self, con: psycopg.Connection, fuente_id: int,
+    def guardar_diputados(self, con: Any, fuente_id: int,
                           registros: list[dict], cuenta: dict) -> None:
         """Vuelca los diputados en las tablas de personas, grupos y cargos.
 
@@ -233,7 +232,7 @@ class ConectorCongreso(Conector):
 
     # -- Punto de entrada ---------------------------------------------------
 
-    def recopilar(self, con: psycopg.Connection, fuente_id: int,
+    def recopilar(self, con: Any, fuente_id: int,
                   ejecucion_id: int, *, secciones: list[str] | None = None,
                   **_: Any) -> dict:
         cuenta = {"examinados": 0, "nuevos": 0, "modificados": 0,

@@ -14,7 +14,8 @@ búsqueda de texto completo de PostgreSQL, que es literal y explicable.
 """
 from __future__ import annotations
 
-import psycopg
+from typing import Any
+
 
 from . import db
 
@@ -106,7 +107,7 @@ def fragmentar_pendientes(limite: int | None = None) -> dict:
     return cuenta
 
 
-def crear_indice_vectorial(con: psycopg.Connection) -> None:
+def crear_indice_vectorial(con: Any) -> None:
     """Crea el índice HNSW cuando ya hay vectores.
 
     No se crea en el esquema inicial porque un índice vectorial sobre una

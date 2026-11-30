@@ -24,7 +24,6 @@ from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-import psycopg
 
 # El INE publica sus marcas de tiempo referidas a la hora española.
 ZONA_ESPANA = ZoneInfo("Europe/Madrid")
@@ -140,7 +139,7 @@ class ConectorINE(Conector):
         except (OverflowError, OSError, ValueError):
             return None
 
-    def _guardar_serie(self, con: psycopg.Connection, fuente_id: int,
+    def _guardar_serie(self, con: Any, fuente_id: int,
                        ejecucion_id: int, entrada: dict, serie: dict,
                        cuenta: dict) -> None:
         url = URL_TABLA.format(tabla=entrada["tabla"])
@@ -226,7 +225,7 @@ class ConectorINE(Conector):
 
     # -- Punto de entrada ---------------------------------------------------
 
-    def recopilar(self, con: psycopg.Connection, fuente_id: int,
+    def recopilar(self, con: Any, fuente_id: int,
                   ejecucion_id: int, *, periodos: int = 60,
                   claves: list[str] | None = None, **_: Any) -> dict:
         """Trae los indicadores del catálogo.
