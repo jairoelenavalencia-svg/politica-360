@@ -1,0 +1,37 @@
+# Base de datos de Política 360.
+#
+# Se usa Docker para la base de datos por un motivo concreto: PostgreSQL
+# necesita la extensión pgvector, y en Windows instalarla a mano significa
+# compilarla, que es un suplicio. Esta imagen ya la trae puesta.
+#
+# Arrancarla:   docker compose up -d
+# Pararla:      docker compose down
+# Ver el estado: docker compose ps
+#
+# Los datos se guardan en un volumen de Docker, así que sobreviven a
+# `docker compose down`. Para borrarlos del todo: docker compose down -v
+
+services:
+  base-de-datos:
+    image: pgvector/pgvector:pg16
+    container_name: politica360-bd
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: p360
+      POSTGRES_PASSWORD: p360_local
+      POSTGRES_DB: politica360
+      # Acentos y eñes correctos en los índices y ordenaciones.
+      POSTGRES_INITDB_ARGS: "--locale=C.UTF-8 --encoding=UTF8"
+    ports:
+      # Solo escucha en este ordenador, no en la red local.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - datos-politica360:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U p360 -d politica360"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  datos-politica360:

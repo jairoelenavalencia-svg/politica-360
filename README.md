@@ -34,6 +34,20 @@ seguir el rastro hasta el documento oficial del que salió.
 
 ## Cómo ponerlo en marcha
 
+> **¿En Windows y sin experiencia técnica?** Sigue
+> [`docs/03-instalacion-windows.md`](docs/03-instalacion-windows.md): cuatro
+> programas y un solo comando.
+
+### La vía rápida
+
+```bash
+python preparar.py --instalar
+```
+
+Arranca la base de datos en Docker, prepara el entorno de Python, crea las
+tablas y trae los primeros datos. El resto de esta sección explica cómo
+hacerlo a mano.
+
 Necesitas **Python 3.11 o superior** y **PostgreSQL 16** con la extensión
 `pgvector`. No hace falta pagar nada.
 

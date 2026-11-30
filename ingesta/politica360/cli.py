@@ -121,6 +121,45 @@ def cmd_fragmentar(args) -> int:
     return 0
 
 
+def cmd_crear_esquema(_args) -> int:
+    """Aplica db/schema.sql sin necesitar la herramienta psql.
+
+    En Windows, instalar los programas de línea de comandos de PostgreSQL es
+    un trámite extra que nadie debería tener que hacer. Como el proyecto ya
+    usa psycopg para todo lo demás, el esquema se aplica con él.
+    """
+    from pathlib import Path
+
+    esquema = Path(__file__).resolve().parents[2] / "db" / "schema.sql"
+    if not esquema.exists():
+        print(f"\n  No se encuentra el esquema en {esquema}\n", file=sys.stderr)
+        return 1
+
+    sql = esquema.read_text(encoding="utf-8")
+    try:
+        with db.conexion() as con:
+            with con.cursor() as cur:
+                cur.execute(sql)
+            con.commit()
+    except Exception as e:  # noqa: BLE001
+        print(f"\n  No se pudo aplicar el esquema:\n  {e}\n", file=sys.stderr)
+        print("  Comprueba que la base de datos está arrancada:")
+        print("    docker compose up -d\n")
+        return 1
+
+    with db.conexion() as con:
+        n = db.uno(con, """
+            SELECT COUNT(*) AS n FROM information_schema.tables
+             WHERE table_schema = 'public'
+        """)
+        vector = db.uno(con, """
+            SELECT COUNT(*) AS n FROM pg_extension WHERE extname = 'vector'
+        """)
+    print(f"\n  Esquema aplicado: {n['n']} tablas, "
+          f"pgvector {'activo' if vector['n'] else 'NO DISPONIBLE'}.\n")
+    return 0
+
+
 def cmd_senado(args) -> int:
     from .conectores.senado import ConectorSenado
 
@@ -325,6 +364,10 @@ def main(argv: list[str] | None = None) -> int:
     fr.add_argument("--limite", type=int, default=None,
                     help="Número máximo de documentos a trocear.")
     fr.set_defaults(func=cmd_fragmentar)
+
+    sub.add_parser("crear-esquema",
+                   help="Crear las tablas en la base de datos"
+                   ).set_defaults(func=cmd_crear_esquema)
 
     se = sub.add_parser("senado", help="Recopilar datos del Senado")
     se.add_argument("--legislatura", type=int, default=15,
