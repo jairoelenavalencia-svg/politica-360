@@ -55,10 +55,32 @@ Problema: **el nombre del fichero lleva un sello de tiempo** (`DiputadosActivos_
 
 ## 1. Riesgos técnicos (ordenados por gravedad)
 
-### 🔴 R1 — Congreso y Senado bloquean el acceso automatizado
+### 🟠 R1 — Congreso y Senado filtran por dirección de origen
 Ambos están detrás de CDN con protección anti-bot (Akamai). Desde este servidor, toda petición automática a `www.congreso.es` devuelve **403 Access Denied**, incluidos los ficheros de datos abiertos y el propio `robots.txt`. El Senado devuelve 403 siempre.
 
-Mi hipótesis (**no confirmada**) es que bloquean por IP de centro de datos, no por el tipo de cliente: desde una conexión doméstica normal probablemente funcione. **No lo he intentado esquivar falsificando identidad, y no creo que debamos hacerlo**: es exactamente el tipo de práctica que destruiría la credibilidad de una plataforma que se presenta como transparente.
+**ACTUALIZACIÓN (30/11/2026) — hipótesis confirmada y riesgo reevaluado.**
+
+Se ha podido leer el `robots.txt` del Congreso, y **no restringe sus datos
+abiertos**: sus únicas reglas `Disallow` apuntan a PDFs concretos de
+oposiciones y boletines. Ni `/es/opendata/` ni `/webpublica/opendata/`
+aparecen, y no define `Crawl-delay` ni reglas para robots concretos. Su página
+de datos abiertos tampoco impone condiciones de frecuencia.
+
+Conclusión: **el Congreso no prohíbe el acceso automatizado a sus datos
+abiertos.** El 403 no es una decisión suya, sino su CDN filtrando por
+dirección de origen. Se ha comprobado además que un navegador real
+(Playwright) recibe el mismo 403 desde este servidor, lo que confirma que el
+filtro es por IP de centro de datos y no por el tipo de cliente.
+
+Esto rebaja el riesgo de ALTO a MEDIO: deja de ser un problema legal o ético
+y pasa a ser un problema de dónde se ejecuta el conector. Desde una conexión
+doméstica normal debería funcionar.
+
+**No se ha intentado esquivar el filtro falsificando identidad, y no debemos
+hacerlo**: es exactamente el tipo de práctica que destruiría la credibilidad
+de una plataforma que se presenta como transparente. El conector comprueba
+`robots.txt` en cada ejecución y se detiene solo si algún día el Congreso
+decide restringir estas rutas.
 
 Opciones legítimas, en orden de preferencia:
 1. Ejecutar los conectores **desde tu ordenador** (conexión doméstica). Hay que probarlo.

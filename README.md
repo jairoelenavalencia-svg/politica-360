@@ -27,7 +27,7 @@ seguir el rastro hasta el documento oficial del que salió.
 | API de IA (FastAPI) | ✅ Funcionando | Asistente y verificador |
 | Asistente de IA (RAG) | ⚠️ Escrito, sin probar del todo | Necesita Ollama, ver abajo |
 | Verificador documental | ⚠️ Escrito, sin probar del todo | Criterio probado; falta el modelo |
-| Conector del Congreso | ⚠️ Bloqueado | Ver riesgo R1 |
+| Conector del Congreso | ⚠️ Escrito, sin ejecutar | Su CDN filtra los servidores en la nube; ver abajo |
 
 ---
 
@@ -249,7 +249,7 @@ dependen de que el modelo obedezca; esta comprobación, no.
 |---|---|---|
 | BOE | ✅ API pública, sin clave | Citar fuente y fecha de actualización |
 | INE | ✅ API pública, sin clave | Citar al INE; las cifras pueden revisarse |
-| Congreso | ⚠️ Bloqueo automatizado | Citar fuente **y fecha de última actualización** |
+| Congreso | ⚠️ Filtra servidores en la nube | Citar fuente **y fecha de última actualización** |
 | Senado | ❌ Sin verificar | Por determinar |
 
 El Congreso **no usa una licencia estándar**: exige citar la fuente y la fecha
@@ -271,3 +271,38 @@ del resumen generado automáticamente.
 ## Licencia
 
 Por decidir. La intención es que sea software libre.
+
+
+---
+
+## Sobre el Congreso de los Diputados
+
+Su conector está escrito y probado en todo lo que no necesita red, pero **no
+se ha podido ejecutar contra sus servidores**.
+
+**Lo que SÍ está comprobado (30/11/2026):** su `robots.txt` no restringe
+`/es/opendata/` ni `/webpublica/opendata/`. Sus únicas prohibiciones son PDFs
+concretos de oposiciones y boletines, y no define `Crawl-delay`. Su página de
+datos abiertos no impone condiciones de frecuencia. Es decir: **el Congreso no
+prohíbe el acceso automatizado a sus datos abiertos.**
+
+**Lo que bloquea:** su CDN rechaza las peticiones que llegan desde centros de
+datos, incluidas las de un navegador real. Es un filtro por dirección de
+origen, no una decisión del Congreso. **Desde una conexión doméstica normal
+debería funcionar.**
+
+El conector comprueba `robots.txt` en cada ejecución y se detiene solo si
+algún día esas rutas pasan a estar restringidas.
+
+Para probarlo desde tu ordenador:
+
+```bash
+cd ingesta && ../.venv/bin/python -m politica360.cli congreso
+```
+
+Si funciona, descargará los ficheros de diputados e iniciativas y normalizará
+los diputados en activo con su grupo parlamentario y circunscripción.
+
+**Limitación conocida de la fuente:** el Congreso no asigna un identificador
+propio a cada diputado, solo el nombre. Se usa el nombre como identificador,
+lo que fallaría con dos personas homónimas en la misma legislatura.

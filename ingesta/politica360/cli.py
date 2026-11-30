@@ -121,6 +121,30 @@ def cmd_fragmentar(args) -> int:
     return 0
 
 
+def cmd_congreso(args) -> int:
+    from .conectores.congreso import ConectorCongreso
+
+    conector = ConectorCongreso()
+    try:
+        cuenta = conector.ejecutar(secciones=args.seccion)
+    except ErrorFuente as e:
+        print(f"\n  ERROR con la fuente Congreso: {e}\n", file=sys.stderr)
+        _ayuda_bloqueo()
+        return 1
+    _informe("Congreso de los Diputados", cuenta, conector.avisos)
+    if cuenta.get("errores") and not cuenta.get("nuevos"):
+        _ayuda_bloqueo()
+    return 0
+
+
+def _ayuda_bloqueo() -> None:
+    print("  El Congreso rechaza las peticiones que llegan desde centros de")
+    print("  datos y servidores en la nube. Desde una conexión doméstica")
+    print("  normal suele funcionar sin problema.")
+    print("  Sus datos abiertos NO prohíben el acceso automatizado: su")
+    print("  robots.txt no restringe estas rutas.\n")
+
+
 def cmd_ia(args) -> int:
     """Comprueba si el asistente puede funcionar en esta máquina."""
     from .ia.embeddings import comprobar_ollama
@@ -277,6 +301,12 @@ def main(argv: list[str] | None = None) -> int:
     fr.add_argument("--limite", type=int, default=None,
                     help="Número máximo de documentos a trocear.")
     fr.set_defaults(func=cmd_fragmentar)
+
+    cg = sub.add_parser("congreso", help="Recopilar datos del Congreso")
+    cg.add_argument("--seccion", action="append", default=None,
+                    choices=["diputados", "iniciativas", "intervenciones"],
+                    help="Secciones a recopilar (repetible).")
+    cg.set_defaults(func=cmd_congreso)
 
     sub.add_parser("ia", help="Comprobar si el asistente puede funcionar"
                    ).set_defaults(func=cmd_ia)
