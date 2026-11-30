@@ -112,6 +112,50 @@ def _a_diccionario(nodo: ET.Element) -> dict:
     return salida
 
 
+def _buscar_campo(registro: dict, *patrones: str) -> str | None:
+    """Busca un valor en el registro sin depender de adivinar el nombre exacto.
+
+    Primero prueba coincidencia exacta con los nombres que conocemos; si no
+    hay suerte, busca cualquier campo cuyo nombre CONTENGA el patrón. Se hizo
+    así después de que el conector trajera 292 senadores y ningún grupo
+    parlamentario: el Senado no documenta sus campos, y una lista fija de
+    nombres probables falla en silencio.
+
+    Se descartan los valores que parecen fechas, para que un campo como
+    `fechaAltaGrupo` no se cuele como si fuera el nombre del grupo.
+    """
+    def utilizable(valor: object) -> str | None:
+        if not isinstance(valor, str):
+            return None
+        limpio = valor.strip()
+        if not limpio or _fecha_es(limpio) is not None:
+            return None
+        return limpio
+
+    for patron in patrones:
+        valor = utilizable(registro.get(patron))
+        if valor:
+            return valor
+
+    for patron in patrones:
+        for clave, valor in registro.items():
+            if patron.lower() in str(clave).lower():
+                utilizado = utilizable(valor)
+                if utilizado:
+                    return utilizado
+    return None
+
+
+def _fecha_es(texto: str | None) -> date | None:
+    """Convierte 'DD/MM/AAAA' en fecha. Devuelve None si no lo es."""
+    if not isinstance(texto, str):
+        return None
+    try:
+        return datetime.strptime(texto.strip(), "%d/%m/%Y").date()
+    except ValueError:
+        return None
+
+
 def _fecha_informe(texto: str | None) -> datetime | None:
     """Convierte la marca del hemiciclo: '30/11/26 10:26:37,092058000 +01:00'."""
     if not texto:
@@ -199,14 +243,15 @@ class ConectorSenado(Conector):
             cuenta["errores"] += 1
             return
 
+        sin_grupo = 0
+        campos_vistos: set[str] = set()
+
         for nodo in senadores:
             registro = _a_diccionario(nodo)
+            campos_vistos.update(str(c) for c in registro)
 
-            nombre = next((registro.get(c) for c in
-                           ("nombre", "NOMBRE", "Nombre") if registro.get(c)), None)
-            apellidos = next((registro.get(c) for c in
-                              ("apellidos", "APELLIDOS", "Apellidos")
-                              if registro.get(c)), None)
+            nombre = _buscar_campo(registro, "nombre", "NOMBRE")
+            apellidos = _buscar_campo(registro, "apellidos", "APELLIDOS")
 
             if not (nombre or apellidos):
                 cuenta["errores"] += 1
@@ -245,26 +290,25 @@ class ConectorSenado(Conector):
                       persona["id"]))
                 cuenta["sin_cambios"] += 1
 
-            grupo_nombre = next(
-                (registro.get(c) for c in ("grupo", "grupoParlamentario",
-                                           "GRUPO", "nombreGrupo")
-                 if registro.get(c)), None)
+            grupo_nombre = _buscar_campo(registro, "grupo", "Grupo", "GRUPO")
             grupo_id = None
-            if isinstance(grupo_nombre, str) and grupo_nombre.strip():
+            if grupo_nombre:
                 grupo = db.uno(con, """
                     SELECT id FROM grupo_parlamentario
                      WHERE camara='senado' AND legislatura_id IS NULL AND nombre=%s
-                """, (grupo_nombre.strip(),))
+                """, (grupo_nombre,))
                 if grupo is None:
                     grupo = db.uno(con, """
                         INSERT INTO grupo_parlamentario (camara, nombre)
                         VALUES ('senado', %s) RETURNING id
-                    """, (grupo_nombre.strip(),))
+                    """, (grupo_nombre,))
                 grupo_id = grupo["id"]
+            else:
+                sin_grupo += 1
 
-            circunscripcion = next(
-                (registro.get(c) for c in ("circunscripcion", "provincia",
-                                           "territorio") if registro.get(c)), None)
+            circunscripcion = _buscar_campo(
+                registro, "circunscripcion", "provincia", "territorio",
+                "procedencia")
 
             ya = db.uno(con, """
                 SELECT id FROM cargo
@@ -276,8 +320,26 @@ class ConectorSenado(Conector):
                     INSERT INTO cargo (persona_id, grupo_id, camara,
                                        denominacion, circunscripcion)
                     VALUES (%s,%s,'senado','Senador/a',%s)
-                """, (persona["id"], grupo_id,
-                      circunscripcion if isinstance(circunscripcion, str) else None))
+                """, (persona["id"], grupo_id, circunscripcion))
+            else:
+                # Al reejecutar, se completa lo que faltara la vez anterior.
+                db.ejecutar(con, """
+                    UPDATE cargo SET grupo_id=COALESCE(%s, grupo_id),
+                           circunscripcion=COALESCE(%s, circunscripcion)
+                     WHERE id=%s
+                """, (grupo_id, circunscripcion, ya["id"]))
+
+        # Fallo ruidoso: que NINGÚN senador tenga grupo significa que el campo
+        # se llama de otra forma, no que el Senado no tenga grupos.
+        if sin_grupo == len(senadores) and senadores:
+            self.avisos.append(
+                f"Ninguno de los {len(senadores)} senadores traía grupo "
+                f"parlamentario reconocible. Campos disponibles: "
+                f"{sorted(campos_vistos)}")
+            cuenta["errores"] += 1
+        elif sin_grupo:
+            self.avisos.append(
+                f"{sin_grupo} de {len(senadores)} senadores sin grupo.")
 
         con.commit()
 

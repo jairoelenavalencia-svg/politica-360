@@ -163,3 +163,67 @@ def test_declara_que_no_conoce_las_condiciones():
 
 def test_la_licencia_no_se_inventa():
     assert conector().licencia == "Sin determinar"
+
+
+# ---------------------------------------------------------------------------
+# Búsqueda tolerante de campos
+#
+# REGRESIÓN: la primera ejecución real trajo 292 senadores y CERO grupos
+# parlamentarios. El Senado no documenta sus campos, y la lista fija de
+# nombres probables no acertó con ninguno. Ahora se busca por patrón.
+# ---------------------------------------------------------------------------
+
+from politica360.conectores.senado import _buscar_campo, _fecha_es
+
+
+def test_encuentra_por_nombre_exacto():
+    assert _buscar_campo({"grupo": "Grupo Mixto"}, "grupo") == "Grupo Mixto"
+
+
+def test_encuentra_aunque_el_campo_se_llame_de_otra_forma():
+    """El caso que falló: el campo no se llama 'grupo' a secas."""
+    registro = {"nombreGrupoParlamentario": "Grupo Parlamentario Popular"}
+    assert _buscar_campo(registro, "grupo") == "Grupo Parlamentario Popular"
+
+
+def test_encuentra_sin_importar_mayusculas():
+    assert _buscar_campo({"GRUPOPARLAMENTARIO": "Grupo X"}, "grupo") == "Grupo X"
+
+
+def test_no_confunde_una_fecha_con_el_grupo():
+    """'fechaAltaGrupo' contiene 'grupo' pero no es el nombre del grupo."""
+    registro = {"fechaAltaGrupo": "16/08/2023",
+                "denominacionGrupo": "Grupo Socialista"}
+    assert _buscar_campo(registro, "grupo") == "Grupo Socialista"
+
+
+def test_prefiere_la_coincidencia_exacta():
+    registro = {"otroGrupo": "El equivocado", "grupo": "El bueno"}
+    assert _buscar_campo(registro, "grupo") == "El bueno"
+
+
+def test_devuelve_none_si_no_hay_nada():
+    assert _buscar_campo({"nombre": "Ana"}, "grupo") is None
+    assert _buscar_campo({}, "grupo") is None
+
+
+def test_ignora_los_valores_vacios():
+    assert _buscar_campo({"grupo": "   ", "nombreGrupo": "Grupo Y"},
+                         "grupo") == "Grupo Y"
+
+
+def test_ignora_lo_que_no_sea_texto():
+    assert _buscar_campo({"grupo": 42, "nombreGrupo": "Grupo Z"},
+                         "grupo") == "Grupo Z"
+
+
+def test_prueba_los_patrones_en_orden():
+    registro = {"provincia": "Madrid", "territorio": "Centro"}
+    assert _buscar_campo(registro, "circunscripcion", "provincia",
+                         "territorio") == "Madrid"
+
+
+def test_fecha_es_reconoce_el_formato_del_senado():
+    assert _fecha_es("16/08/2023") is not None
+    assert _fecha_es("Grupo Mixto") is None
+    assert _fecha_es(None) is None
