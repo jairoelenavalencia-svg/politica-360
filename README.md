@@ -22,10 +22,11 @@ seguir el rastro hasta el documento oficial del que salió.
 | Conector del INE | ✅ Probado con datos reales | 4 indicadores económicos |
 | Troceado para búsqueda | ✅ Funcionando | Respeta los párrafos |
 | Pruebas automáticas | ✅ 42 pruebas | Sin tocar la red |
-| Web | ✅ 5 pantallas | Portada, buscador, economía, fuentes y ficha |
+| Web | ✅ 7 pantallas | Portada, buscador, economía, fuentes, ficha, asistente y verificador |
 | Automatización | ✅ Flujos de GitHub | Pruebas en cada cambio; datos a diario |
+| API de IA (FastAPI) | ✅ Funcionando | Asistente y verificador |
 | Asistente de IA (RAG) | ⚠️ Escrito, sin probar del todo | Necesita Ollama, ver abajo |
-| Verificador documental | ⬜ Pendiente | El último, por ser el de más riesgo |
+| Verificador documental | ⚠️ Escrito, sin probar del todo | Criterio probado; falta el modelo |
 | Conector del Congreso | ⚠️ Bloqueado | Ver riesgo R1 |
 
 ---
@@ -132,6 +133,19 @@ Preguntar:
 
 ```bash
 ../.venv/bin/python -m politica360.cli preguntar "qué regula el Real Decreto 1034/2026"
+```
+
+Comprobar qué dicen los documentos sobre una afirmación:
+
+```bash
+../.venv/bin/python -m politica360.cli verificar "se ha aprobado un plan de vivienda"
+```
+
+Para usar el asistente y el verificador **desde la web**, hay que arrancar
+además la API (en otra ventana de terminal):
+
+```bash
+cd ingesta && ../.venv/bin/uvicorn politica360.api:app --port 8000
 ```
 
 **Sin Ollama el sistema no se rompe**: avisa de que el asistente no está

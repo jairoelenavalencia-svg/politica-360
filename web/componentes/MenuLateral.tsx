@@ -28,8 +28,8 @@ const SECCIONES: Seccion[] = [
   { href: "/gobierno", etiqueta: "Gobierno y administraciones", icono: "▣", listo: false },
   { href: "/partidos", etiqueta: "Partidos y representantes", icono: "◑", listo: false },
   { href: "/territorios", etiqueta: "España por territorios", icono: "◈", listo: false },
-  { href: "/verificador", etiqueta: "Verificador de información", icono: "✓", listo: false },
-  { href: "/asistente", etiqueta: "Asistente político", icono: "◐", listo: false },
+  { href: "/verificador", etiqueta: "Verificador de información", icono: "✓", listo: true },
+  { href: "/asistente", etiqueta: "Asistente político", icono: "◐", listo: true },
 ];
 
 export default function MenuLateral() {
