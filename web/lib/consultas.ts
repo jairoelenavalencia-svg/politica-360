@@ -1,0 +1,267 @@
+import { consultar } from "./db";
+
+/**
+ * Consultas a la base de datos.
+ *
+ * Norma del proyecto: toda consulta que devuelva información para enseñar
+ * trae SIEMPRE su procedencia (fuente, fecha y enlace al original). No hay
+ * funciones que devuelvan cifras sueltas sin contexto, porque un dato sin
+ * fuente no se puede publicar.
+ */
+
+export type Indicador = {
+  clave: string;
+  nombre: string;
+  unidad: string | null;
+  periodicidad: string | null;
+  valor: string;
+  periodo: string;
+  es_provisional: boolean;
+  fuente_nombre: string;
+  fuente_codigo: string;
+  url_original: string | null;
+  ultima_consulta: string | null;
+};
+
+export type Documento = {
+  id: number;
+  identificador_oficial: string;
+  tipo: string;
+  titulo: string | null;
+  url_original: string;
+  fecha_publicacion: string | null;
+  fecha_actualizacion_origen: string | null;
+  fuente_codigo: string;
+  fuente_nombre: string;
+  n_versiones: number;
+  departamento?: string | null;
+  rango?: string | null;
+};
+
+export type EstadoFuente = {
+  codigo: string;
+  nombre: string;
+  organismo: string;
+  licencia: string | null;
+  condiciones_reutilizacion: string | null;
+  url_condiciones: string | null;
+  ultima_consulta_ok: string | null;
+  n_documentos: number;
+  /** Datos estadísticos vigentes. Una fuente como el INE aporta series, no
+   *  documentos, y decir "0 documentos" daría a entender que no aporta nada. */
+  n_datos: number;
+  ultimo_estado: string | null;
+};
+
+/** Describe cuánta información aporta una fuente, sea del tipo que sea. */
+export function volumenFuente(f: EstadoFuente): string {
+  const partes: string[] = [];
+  if (f.n_documentos > 0)
+    partes.push(`${f.n_documentos} ${f.n_documentos === 1 ? "documento" : "documentos"}`);
+  if (f.n_datos > 0)
+    partes.push(`${f.n_datos} ${f.n_datos === 1 ? "dato" : "datos"}`);
+  return partes.length ? partes.join(" · ") : "sin datos todavía";
+}
+
+/** Indicadores económicos con su último valor vigente. */
+export async function indicadoresDestacados(): Promise<Indicador[]> {
+  return consultar<Indicador>(`
+    SELECT DISTINCT ON (s.id)
+           s.metadatos->>'clave_catalogo' AS clave,
+           s.nombre, s.unidad, s.periodicidad,
+           v.valor::text AS valor,
+           v.periodo::text AS periodo,
+           v.es_provisional,
+           f.nombre AS fuente_nombre,
+           f.codigo AS fuente_codigo,
+           s.url_original,
+           f.ultima_consulta_ok::text AS ultima_consulta
+      FROM serie_estadistica s
+      JOIN valor_serie v ON v.serie_id = s.id AND v.es_vigente
+      JOIN fuente f ON f.id = s.fuente_id
+     ORDER BY s.id, v.periodo DESC
+  `);
+}
+
+/** Serie histórica de un indicador, para dibujar su evolución. */
+export async function serieHistorica(
+  clave: string,
+  limite = 40,
+): Promise<{ periodo: string; valor: number }[]> {
+  const filas = await consultar<{ periodo: string; valor: string }>(
+    `
+    SELECT v.periodo::text AS periodo, v.valor::text AS valor
+      FROM valor_serie v
+      JOIN serie_estadistica s ON s.id = v.serie_id
+     WHERE s.metadatos->>'clave_catalogo' = $1 AND v.es_vigente
+     ORDER BY v.periodo DESC
+     LIMIT $2
+  `,
+    [clave, limite],
+  );
+  return filas
+    .map((f) => ({ periodo: f.periodo, valor: Number(f.valor) }))
+    .reverse();
+}
+
+/** Últimas disposiciones publicadas. */
+export async function ultimasDisposiciones(limite = 12): Promise<Documento[]> {
+  return consultar<Documento>(
+    `
+    SELECT d.id, d.identificador_oficial, d.tipo, d.titulo, d.url_original,
+           d.fecha_publicacion::text AS fecha_publicacion,
+           d.fecha_actualizacion_origen::text AS fecha_actualizacion_origen,
+           f.codigo AS fuente_codigo, f.nombre AS fuente_nombre,
+           d.metadatos->>'departamento' AS departamento,
+           d.metadatos->>'rango' AS rango,
+           (SELECT COUNT(*) FROM documento_version dv
+             WHERE dv.documento_id = d.id)::int AS n_versiones
+      FROM documento d
+      JOIN fuente f ON f.id = d.fuente_id
+     WHERE d.tipo = 'disposicion'
+     ORDER BY d.fecha_publicacion DESC NULLS LAST, d.id DESC
+     LIMIT $1
+  `,
+    [limite],
+  );
+}
+
+/**
+ * Búsqueda documental por texto.
+ *
+ * Usa el buscador de texto completo de PostgreSQL en español sobre los
+ * fragmentos, y además el título. Cuando esté el asistente de IA se añadirá
+ * la búsqueda semántica; de momento esto es búsqueda literal, que tiene la
+ * ventaja de ser explicable: encuentra lo que contiene esas palabras.
+ */
+export async function buscarDocumentos(
+  texto: string,
+  limite = 30,
+): Promise<(Documento & { extracto: string | null })[]> {
+  if (!texto.trim()) return [];
+  return consultar<Documento & { extracto: string | null }>(
+    `
+    WITH coincidencias AS (
+      SELECT fr.documento_id,
+             MAX(ts_rank(fr.tsv, plainto_tsquery('spanish', $1))) AS relevancia,
+             (array_agg(
+                ts_headline('spanish', fr.texto,
+                            plainto_tsquery('spanish', $1),
+                            'MaxWords=40, MinWords=18, StartSel=<<, StopSel=>>')
+                ORDER BY ts_rank(fr.tsv, plainto_tsquery('spanish', $1)) DESC
+             ))[1] AS extracto
+        FROM fragmento fr
+       WHERE fr.tsv @@ plainto_tsquery('spanish', $1)
+       GROUP BY fr.documento_id
+    )
+    SELECT d.id, d.identificador_oficial, d.tipo, d.titulo, d.url_original,
+           d.fecha_publicacion::text AS fecha_publicacion,
+           d.fecha_actualizacion_origen::text AS fecha_actualizacion_origen,
+           f.codigo AS fuente_codigo, f.nombre AS fuente_nombre,
+           d.metadatos->>'departamento' AS departamento,
+           d.metadatos->>'rango' AS rango,
+           (SELECT COUNT(*) FROM documento_version dv
+             WHERE dv.documento_id = d.id)::int AS n_versiones,
+           c.extracto
+      FROM documento d
+      JOIN fuente f ON f.id = d.fuente_id
+      LEFT JOIN coincidencias c ON c.documento_id = d.id
+     WHERE c.documento_id IS NOT NULL
+        OR d.titulo ILIKE '%' || $1 || '%'
+     ORDER BY COALESCE(c.relevancia, 0) DESC,
+              d.fecha_publicacion DESC NULLS LAST
+     LIMIT $2
+  `,
+    [texto, limite],
+  );
+}
+
+export type DocumentoFicha = Documento & {
+  fecha_disposicion: string | null;
+  ultima_consulta: string | null;
+  condiciones_reutilizacion: string | null;
+  contenido_texto: string | null;
+  metadatos: Record<string, unknown>;
+};
+
+/** Ficha completa de un documento, con su texto y su historial. */
+export async function documentoPorId(id: number) {
+  const filas = await consultar<DocumentoFicha>(
+    `
+    SELECT d.id, d.identificador_oficial, d.tipo, d.titulo, d.url_original,
+           d.fecha_publicacion::text AS fecha_publicacion,
+           d.fecha_disposicion::text AS fecha_disposicion,
+           d.fecha_actualizacion_origen::text AS fecha_actualizacion_origen,
+           d.ultima_consulta::text AS ultima_consulta,
+           d.metadatos,
+           f.codigo AS fuente_codigo, f.nombre AS fuente_nombre,
+           f.condiciones_reutilizacion,
+           v.contenido_texto,
+           (SELECT COUNT(*) FROM documento_version dv
+             WHERE dv.documento_id = d.id)::int AS n_versiones
+      FROM documento d
+      JOIN fuente f ON f.id = d.fuente_id
+      LEFT JOIN documento_version v ON v.documento_id = d.id AND v.es_vigente
+     WHERE d.id = $1
+  `,
+    [id],
+  );
+  return filas[0] ?? null;
+}
+
+/** Historial de versiones de un documento: qué cambió y cuándo lo vimos. */
+export async function versionesDocumento(id: number) {
+  return consultar<{
+    numero_version: number;
+    detectado_en: string;
+    fecha_version: string | null;
+    bytes: number;
+    hash_contenido: string;
+    es_vigente: boolean;
+  }>(
+    `
+    SELECT numero_version, detectado_en::text AS detectado_en,
+           fecha_version::text AS fecha_version, bytes, hash_contenido,
+           es_vigente
+      FROM documento_version
+     WHERE documento_id = $1
+     ORDER BY numero_version DESC
+  `,
+    [id],
+  );
+}
+
+/** Estado de cada fuente: cuándo se consultó y con qué condiciones de uso. */
+export async function estadoFuentes(): Promise<EstadoFuente[]> {
+  return consultar<EstadoFuente>(`
+    SELECT f.codigo, f.nombre, f.organismo, f.licencia,
+           f.condiciones_reutilizacion, f.url_condiciones,
+           f.ultima_consulta_ok::text AS ultima_consulta_ok,
+           (SELECT COUNT(*) FROM documento d WHERE d.fuente_id = f.id)::int
+             AS n_documentos,
+           (SELECT COUNT(*) FROM valor_serie v
+              JOIN serie_estadistica s ON s.id = v.serie_id
+             WHERE s.fuente_id = f.id AND v.es_vigente)::int AS n_datos,
+           (SELECT e.estado FROM ejecucion_ingesta e
+             WHERE e.fuente_id = f.id ORDER BY e.inicio DESC LIMIT 1)
+             AS ultimo_estado
+      FROM fuente f
+     ORDER BY f.codigo
+  `);
+}
+
+/** Cifras generales para la portada. */
+export async function resumenGeneral() {
+  const filas = await consultar<{
+    n_documentos: string;
+    n_series: string;
+    n_valores: string;
+    ultima_actualizacion: string | null;
+  }>(`
+    SELECT (SELECT COUNT(*) FROM documento)::text AS n_documentos,
+           (SELECT COUNT(*) FROM serie_estadistica)::text AS n_series,
+           (SELECT COUNT(*) FROM valor_serie WHERE es_vigente)::text AS n_valores,
+           (SELECT MAX(ultima_consulta_ok)::text FROM fuente) AS ultima_actualizacion
+  `);
+  return filas[0];
+}

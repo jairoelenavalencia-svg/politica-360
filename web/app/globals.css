@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+/*
+  Identidad visual de POLÍTICA 360
+  --------------------------------
+  Azul marino, blanco y detalles amarillos.
+
+  El amarillo NO es decorativo: se reserva para señalar la procedencia de la
+  información (sellos de fuente, fechas de actualización). Si el amarillo
+  apareciera en cualquier sitio dejaría de significar nada; usándolo solo para
+  la trazabilidad, el ojo aprende que el amarillo quiere decir "de dónde sale
+  este dato".
+
+  Todas las combinaciones de texto y fondo cumplen el contraste AA.
+*/
+@theme {
+  --color-marino-950: #061629;
+  --color-marino-900: #0a2240;
+  --color-marino-800: #13315c;
+  --color-marino-700: #1b4079;
+  --color-marino-600: #245da8;
+  --color-marino-500: #2f7ad4;
+
+  --color-ambar-500: #f5b700;
+  --color-ambar-400: #ffc933;
+  --color-ambar-100: #fff4d1;
+  --color-ambar-900: #7a5c00;
+
+  --color-pizarra-50: #f6f7f9;
+  --color-pizarra-100: #eceef2;
+  --color-pizarra-200: #dde1e8;
+  --color-pizarra-500: #64748b;
+  --color-pizarra-700: #334155;
+  --color-pizarra-900: #0f172a;
+
+  --color-verde-600: #15803d;
+  --color-verde-100: #dcfce7;
+  --color-rojo-600: #b91c1c;
+  --color-rojo-100: #fee2e2;
+}
+
+html {
+  background-color: var(--color-pizarra-50);
+}
+
+body {
+  color: var(--color-pizarra-900);
+  background-color: var(--color-pizarra-50);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Foco siempre visible: navegar con teclado no puede ser adivinar. */
+:focus-visible {
+  outline: 3px solid var(--color-ambar-500);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* Enlace para saltar al contenido, visible solo al tabular. */
+.saltar-al-contenido {
+  position: absolute;
+  left: -9999px;
+  z-index: 100;
+}
+.saltar-al-contenido:focus {
+  left: 1rem;
+  top: 1rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--color-marino-900);
+  color: white;
+  border-radius: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -20,8 +20,9 @@ seguir el rastro hasta el documento oficial del que salió.
 | Base de datos con trazabilidad | ✅ Funcionando | 15 tablas, histórico protegido |
 | Conector del BOE | ✅ Probado con datos reales | Sumario diario + texto de cada disposición |
 | Conector del INE | ✅ Probado con datos reales | 4 indicadores económicos |
+| Troceado para búsqueda | ✅ Funcionando | Respeta los párrafos |
 | Pruebas automáticas | ✅ 22 pruebas | Sin tocar la red |
-| Web | ⬜ Pendiente | |
+| Web | ✅ 5 pantallas | Portada, buscador, economía, fuentes y ficha |
 | Asistente de IA (RAG) | ⬜ Pendiente | Necesita Ollama en local |
 | Verificador documental | ⬜ Pendiente | El último, por ser el de más riesgo |
 | Conector del Congreso | ⚠️ Bloqueado | Ver riesgo R1 |
@@ -93,11 +94,42 @@ Actualizar los indicadores económicos del INE:
 ../.venv/bin/python -m politica360.cli ine --periodos 60
 ```
 
+Trocear los documentos para que el buscador pueda encontrarlos:
+
+```bash
+../.venv/bin/python -m politica360.cli fragmentar
+```
+
 Ejecutar las pruebas:
 
 ```bash
 ../.venv/bin/python -m pytest tests/ -q
 ```
+
+### La web
+
+Desde la carpeta `web/`, la primera vez:
+
+```bash
+npm install
+```
+
+Para trabajar en ella, con recarga automática:
+
+```bash
+npm run dev
+```
+
+Y se abre en http://localhost:3000
+
+Para la versión optimizada:
+
+```bash
+npm run build && npm run start
+```
+
+Pantallas disponibles: portada, buscador documental, economía, fuentes y la
+ficha de cada documento con su historial de versiones.
 
 ---
 
@@ -113,10 +145,25 @@ ingesta/politica360/
     base.py            Lógica común: versionado, registro, descargas
     boe.py             Boletín Oficial del Estado
     ine.py             Instituto Nacional de Estadística
+  fragmentador.py      Troceado de textos para el buscador
 datos/originales/      Copia literal de cada documento descargado
 docs/                  Arquitectura, riesgos y plan
-web/                   (pendiente) Interfaz en Next.js
+web/
+  app/                 Páginas (Next.js 16, App Router)
+  componentes/         Sello de fuente, menú, buscador, gráficos
+  lib/                 Conexión y consultas a la base de datos
 ```
+
+### Una nota sobre el diseño
+
+El amarillo **no es decorativo**: se reserva para señalar la procedencia de la
+información. Si apareciera en cualquier sitio dejaría de significar nada; así,
+el ojo aprende que el amarillo quiere decir «de dónde sale este dato».
+
+Los gráficos se dibujan en SVG, sin librería: para una línea con ejes no
+compensa añadir cientos de kilobytes de dependencia. Cuando una serie cruza el
+cero, el área se rellena desde el cero y no desde el fondo, porque lo contrario
+haría que una caída pareciera una subida.
 
 ---
 

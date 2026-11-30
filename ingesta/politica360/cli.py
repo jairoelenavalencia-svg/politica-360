@@ -108,6 +108,19 @@ def cmd_ine(args) -> int:
     return 0
 
 
+def cmd_fragmentar(args) -> int:
+    from .fragmentador import fragmentar_pendientes
+
+    cuenta = fragmentar_pendientes(limite=args.limite)
+    print("\n  Troceado de documentos")
+    print(f"  {'-' * 46}")
+    print(f"  Documentos troceados . {cuenta['documentos']}")
+    print(f"  Fragmentos creados ... {cuenta['fragmentos']}")
+    print(f"  Sin texto ............ {cuenta['sin_texto']}")
+    print()
+    return 0
+
+
 def cmd_reiniciar(args) -> int:
     """Vacía los datos. SOLO para desarrollo.
 
@@ -157,6 +170,12 @@ def main(argv: list[str] | None = None) -> int:
     i.add_argument("--clave", action="append", default=None,
                    help="Limitar a una clave del catálogo (repetible).")
     i.set_defaults(func=cmd_ine)
+
+    fr = sub.add_parser("fragmentar",
+                        help="Trocear los documentos para el buscador")
+    fr.add_argument("--limite", type=int, default=None,
+                    help="Número máximo de documentos a trocear.")
+    fr.set_defaults(func=cmd_fragmentar)
 
     r = sub.add_parser("reiniciar", help="Vaciar los datos (solo desarrollo)")
     r.add_argument("--si-estoy-seguro", action="store_true")
