@@ -1,32 +1,29 @@
 #!/usr/bin/env python3
-"""Busca la puerta de entrada a los datos del Senado y del Congreso.
+"""Recorre el catálogo de datos abiertos del Senado y lo inventaría.
 
-Por qué existe
---------------
-El diagnóstico anterior reveló dos cosas desde una conexión doméstica:
+De dónde sale esto
+------------------
+Una ejecución anterior desde una conexión doméstica reveló que el Senado
+publica mucho más de lo que parecía: además de contratos, tiene subsecciones
+de votaciones, iniciativas, mociones, interpelaciones y enmiendas. Este
+programa entra en cada una y anota qué ficheros ofrece.
 
-  · El Senado responde con un error 500, no con un rechazo. Un 500 es un
-    fallo de SU servidor, así que lo más probable es que la dirección que
-    teníamos esté obsoleta. Este programa prueba varias direcciones
-    alternativas hasta dar con una que funcione.
+También lee su página de condiciones de reutilización, que es lo que falta
+para poder usar sus datos con la conciencia tranquila.
 
-  · El robots.txt del Senado permite /web/relacionesciudadanos/, de modo que
-    consultar esas páginas es legítimo.
-
-  · El Congreso rechaza incluso las conexiones domésticas, pero datos.gob.es
-    (el catálogo oficial del Estado, donde los organismos registran sus datos
-    abiertos) sí responde. Si el Congreso o el Senado tienen datos
-    registrados ahí, tendríamos sus direcciones sin pasar por sus webs.
+Comprobado: su robots.txt permite /web/relacionesciudadanos/, /web/ y
+/legis15/.
 
 Cómo se usa
 -----------
     python explorar-senado.py
 
-Solo necesita Python y `requests`. Es de solo lectura, hace pocas peticiones
-y espera un segundo entre cada una para no molestar a los servidores.
+Solo necesita Python y `requests`. Es de solo lectura, con pausa entre
+peticiones. Tarda alrededor de un minuto.
 """
 from __future__ import annotations
 
+import html
 import re
 import sys
 import time
@@ -39,149 +36,160 @@ except ImportError:
     print("      python -m pip install requests\n")
     raise SystemExit(1)
 
+BASE = "https://www.senado.es"
 AGENTE = ("Politica360/0.1 (plataforma ciudadana de informacion politica; "
           "+https://github.com/jairoelenavalencia-svg/politica-360)")
 PAUSA = 1.0
 
-# Direcciones candidatas del Senado, de más concreta a más general.
-CANDIDATAS_SENADO = [
-    "https://www.senado.es/web/relacionesciudadanos/datosabiertos/index.html",
-    "https://www.senado.es/web/relacionesciudadanos/datosabiertos/catalogodatos/index.html",
-    "https://www.senado.es/web/relacionesciudadanos/datosabiertos/",
-    "https://www.senado.es/web/relacionesciudadanos/index.html",
-    "https://www.senado.es/web/index.html",
-    "https://www.senado.es/",
+CATALOGO = "/web/relacionesciudadanos/datosabiertos/catalogodatos"
+
+# Subsecciones halladas en el propio catálogo del Senado.
+SECCIONES = [
+    ("Votaciones", f"{CATALOGO}/votaciones/index.html"),
+    ("Votaciones (sesiones plenarias)",
+     f"{CATALOGO}/sesionesplenariascd/votacionescd/index.htm"),
+    ("Sesiones plenarias", f"{CATALOGO}/sesionesplenariascd/index.html"),
+    ("Iniciativas", f"{CATALOGO}/iniciativas/index.html"),
+    ("Mociones", f"{CATALOGO}/mociones/index.html"),
+    ("Votaciones de mociones", f"{CATALOGO}/votacionesmociones/index.html"),
+    ("Interpelaciones", f"{CATALOGO}/interpelaciones/index.html"),
+    ("Enmiendas y vetos", f"{CATALOGO}/enmiendasvetos/index.html"),
+    ("Enmiendas, vetos y mociones",
+     f"{CATALOGO}/enmiendasvetosmociones/index.html"),
+    ("Información sobre datos abiertos",
+     f"{CATALOGO}/informaciodatosabiertos/index.html"),
 ]
 
-# Consultas al catálogo oficial del Estado.
-CONSULTAS_CATALOGO = [
-    ("Senado", "https://datos.gob.es/apidata/catalog/dataset/title/senado"),
-    ("Congreso", "https://datos.gob.es/apidata/catalog/dataset/title/congreso"),
-    ("Diputados", "https://datos.gob.es/apidata/catalog/dataset/title/diputados"),
-]
+PAGINA_CONDICIONES = f"{CATALOGO}/reutilizacion/index.html"
+
+# Punto de acceso suelto que apareció en el catálogo.
+SUELTOS = ["/opendata/chis1.xml"]
+
+# Captura la ruta hasta la extensión y descarta lo que venga detrás (un
+# ancla "#" o una consulta "?"). En el catálogo del Senado hay enlaces como
+# ".../SenadoresRedesSociales.csv#", que con un patrón más estricto se
+# perdían.
+PATRON_DATOS = re.compile(
+    r'href="([^"]*?\.(?:xml|json|csv|zip|xlsx?))(?:[?#][^"]*)?"',
+    re.IGNORECASE)
 
 
-def pedir(url: str, cabeceras: dict | None = None) -> requests.Response | str:
+def pedir(ruta_o_url: str):
+    url = ruta_o_url if ruta_o_url.startswith("http") else BASE + ruta_o_url
     time.sleep(PAUSA)
     try:
-        return requests.get(url, timeout=30,
-                            headers={"User-Agent": AGENTE, **(cabeceras or {})})
+        return requests.get(url, timeout=30, headers={"User-Agent": AGENTE})
     except requests.RequestException as e:
         return f"no se pudo conectar ({type(e).__name__})"
 
 
+def texto_plano(bruto: str, limite: int = 1400) -> str:
+    """Quita el HTML para poder leer un texto legal."""
+    sin_scripts = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", bruto,
+                         flags=re.DOTALL | re.IGNORECASE)
+    sin_etiquetas = re.sub(r"<[^>]+>", " ", sin_scripts)
+    limpio = html.unescape(sin_etiquetas)
+    return re.sub(r"\s+", " ", limpio).strip()[:limite]
+
+
 def titulo(texto: str) -> None:
     print(f"\n{texto}")
-    print("-" * 64)
+    print("-" * 68)
 
 
-def robots_del_senado() -> urllib.robotparser.RobotFileParser | None:
-    titulo("1. Qué permite el robots.txt del Senado")
-    r = pedir("https://www.senado.es/robots.txt")
+def comprobar_robots():
+    titulo("1. robots.txt del Senado")
+    r = pedir("/robots.txt")
     if isinstance(r, str) or r.status_code != 200:
         estado = r if isinstance(r, str) else f"código {r.status_code}"
-        print(f"  No se ha podido leer ({estado}).")
-        print("  Sin saber qué permiten, no se descargará nada.")
+        print(f"  No se ha podido leer ({estado}). No se descargará nada.")
         return None
-
     lector = urllib.robotparser.RobotFileParser()
     lector.parse(r.text.splitlines())
-    print(f"  Leído correctamente ({len(r.text)} caracteres).")
-    for ruta in ("/web/relacionesciudadanos/", "/web/", "/legis15/"):
-        permitido = lector.can_fetch(AGENTE, f"https://www.senado.es{ruta}")
-        print(f"  {ruta:34s} {'permitido' if permitido else 'PROHIBIDO'}")
+    print(f"  Leído ({len(r.text)} caracteres).")
+    for ruta in ("/web/relacionesciudadanos/", "/legis15/", "/opendata/",
+                 "/contratos/"):
+        ok = lector.can_fetch(AGENTE, BASE + ruta)
+        print(f"  {ruta:30s} {'permitido' if ok else 'PROHIBIDO'}")
     return lector
 
 
-def buscar_pagina_viva(robots) -> None:
-    titulo("2. Qué dirección del Senado responde")
-    encontrada = False
-    for url in CANDIDATAS_SENADO:
-        if robots is not None and not robots.can_fetch(AGENTE, url):
-            print(f"  [SALTADA] {url}")
-            print("            robots.txt no permite esta ruta.")
+def condiciones(robots) -> None:
+    titulo("2. Condiciones de reutilización que declara el Senado")
+    if robots is not None and not robots.can_fetch(AGENTE,
+                                                   BASE + PAGINA_CONDICIONES):
+        print("  robots.txt no permite esta página. No se consulta.")
+        return
+    r = pedir(PAGINA_CONDICIONES)
+    if isinstance(r, str) or r.status_code != 200:
+        estado = r if isinstance(r, str) else f"código {r.status_code}"
+        print(f"  No disponible ({estado}).")
+        return
+    print(f"  {texto_plano(r.text)}")
+
+
+def recorrer_secciones(robots) -> None:
+    titulo("3. Qué publica cada sección del catálogo")
+    total = 0
+    for nombre, ruta in SECCIONES:
+        if robots is not None and not robots.can_fetch(AGENTE, BASE + ruta):
+            print(f"\n  [{nombre}] robots.txt no lo permite. Saltada.")
             continue
-
-        r = pedir(url)
+        r = pedir(ruta)
         if isinstance(r, str):
-            print(f"  [FALLA  ] {url}\n            {r}")
-            continue
-
-        if r.status_code == 200:
-            print(f"  [OK     ] {url}")
-            print(f"            {len(r.content)} bytes")
-            # Todos los enlaces a ficheros de datos, sin recortar: este
-            # listado es el inventario real de lo que publica el Senado.
-            enlaces = sorted(set(re.findall(
-                r'href="([^"#]*\.(?:xml|json|csv|zip|xlsx?)[^"]*)"',
-                r.text, re.IGNORECASE)))
-            if enlaces:
-                print(f"            FICHEROS DE DATOS ({len(enlaces)}):")
-                for e in enlaces:
-                    print(f"              {e[:96]}")
-            # Y las secciones del catálogo, para saber qué materias cubre.
-            secciones = sorted(set(re.findall(
-                r'href="(/web/[^"#]*(?:datosabiertos|senadores|iniciativas|'
-                r'votaciones|legis)[^"#]*)"', r.text, re.IGNORECASE)))[:25]
-            if secciones:
-                print(f"            SECCIONES ({len(secciones)}):")
-                for s in secciones:
-                    print(f"              {s[:96]}")
-            encontrada = True
-        else:
-            print(f"  [FALLA  ] {url}\n            código {r.status_code}")
-
-    if not encontrada:
-        print("\n  Ninguna dirección del Senado ha respondido correctamente.")
-
-
-def consultar_catalogo() -> None:
-    titulo("3. Qué hay en datos.gob.es (catálogo oficial del Estado)")
-    for etiqueta, url in CONSULTAS_CATALOGO:
-        r = pedir(f"{url}?_pageSize=10", {"Accept": "application/json"})
-        if isinstance(r, str):
-            print(f"  [{etiqueta}] {r}")
+            print(f"\n  [{nombre}] {r}")
             continue
         if r.status_code != 200:
-            print(f"  [{etiqueta}] código {r.status_code}")
-            continue
-        try:
-            items = r.json().get("result", {}).get("items", [])
-        except ValueError:
-            print(f"  [{etiqueta}] la respuesta no era JSON "
-                  f"(empieza por: {r.text[:60]!r})")
+            print(f"\n  [{nombre}] código {r.status_code}")
             continue
 
-        print(f"  [{etiqueta}] {len(items)} conjuntos de datos")
-        for it in items[:6]:
-            tit = it.get("title")
-            if isinstance(tit, list):
-                tit = next((x.get("_value") for x in tit
-                            if isinstance(x, dict) and x.get("_value")), None)
-            print(f"      · {str(tit)[:76]}")
-            # El catálogo devuelve a veces una lista de distribuciones y
-            # a veces una sola suelta. Se normaliza antes de recorrerla.
-            dists = it.get("distribution") or []
-            if isinstance(dists, dict):
-                dists = [dists]
-            for dist in dists[:3]:
-                if isinstance(dist, dict) and dist.get("accessURL"):
-                    print(f"        {str(dist['accessURL'])[:88]}")
+        ficheros = sorted(set(PATRON_DATOS.findall(r.text)))
+        total += len(ficheros)
+        print(f"\n  [{nombre}] {len(ficheros)} ficheros "
+              f"({len(r.content)} bytes)")
+        for f in ficheros[:14]:
+            print(f"      {f[:94]}")
+        if len(ficheros) > 14:
+            print(f"      ... y {len(ficheros) - 14} más")
+        if not ficheros:
+            # Puede que los enlaces los genere JavaScript. Se anota en vez de
+            # dar por hecho que la sección está vacía.
+            print("      (sin enlaces directos: quizá se cargan con JavaScript)")
+    print(f"\n  Total de ficheros encontrados: {total}")
+
+
+def puntos_sueltos(robots) -> None:
+    titulo("4. Puntos de acceso sueltos")
+    for ruta in SUELTOS:
+        if robots is not None and not robots.can_fetch(AGENTE, BASE + ruta):
+            print(f"  [{ruta}] robots.txt no lo permite. Saltado.")
+            continue
+        r = pedir(ruta)
+        if isinstance(r, str):
+            print(f"  [{ruta}] {r}")
+            continue
+        if r.status_code != 200:
+            print(f"  [{ruta}] código {r.status_code}")
+            continue
+        print(f"  [{ruta}] OK — {len(r.content)} bytes, "
+              f"tipo {r.headers.get('Content-Type', '?')}")
+        print(f"      empieza por: {r.text[:260]!r}")
 
 
 def main() -> int:
-    print("\n" + "=" * 64)
-    print("  POLÍTICA 360 — búsqueda de acceso a Senado y Congreso")
-    print("=" * 64)
-    print("  Solo lectura. Pocas peticiones, con pausa entre ellas.")
+    print("\n" + "=" * 68)
+    print("  POLÍTICA 360 — inventario de datos abiertos del Senado")
+    print("=" * 68)
+    print("  Solo lectura, con pausa entre peticiones. Tarda ~1 minuto.")
 
-    robots = robots_del_senado()
-    buscar_pagina_viva(robots)
-    consultar_catalogo()
+    robots = comprobar_robots()
+    condiciones(robots)
+    recorrer_secciones(robots)
+    puntos_sueltos(robots)
 
-    print("\n" + "=" * 64)
+    print("\n" + "=" * 68)
     print("  Copia todo este resultado y pégalo en la conversación.")
-    print("=" * 64 + "\n")
+    print("=" * 68 + "\n")
     return 0
 
 
