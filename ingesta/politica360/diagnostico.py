@@ -53,10 +53,14 @@ FUENTES = [
            "Filtra por dirección de origen. Su robots.txt NO restringe "
            "los datos abiertos (comprobado el 30/11/2026)."),
     Fuente("senado", "Senado",
-           "https://www.senado.es/web/relacionesciudadanos/datosabiertos/index.html",
+           # La página .../datosabiertos/index.html devuelve error 500 en su
+           # propio servidor. La buena es la del catálogo, comprobada el
+           # 30/11/2026 desde una conexión doméstica.
+           "https://www.senado.es/web/relacionesciudadanos/datosabiertos/"
+           "catalogodatos/index.html",
            "https://www.senado.es/robots.txt", "/web/relacionesciudadanos/",
-           "SIN VERIFICAR: no se ha podido leer su robots.txt ni sus "
-           "condiciones de reutilización."),
+           "Su robots.txt permite /web/relacionesciudadanos/ (comprobado el "
+           "30/11/2026). Publica contratos en XML y datos de senadores en CSV."),
     Fuente("datos_gob", "datos.gob.es (catálogo del Estado)",
            "https://datos.gob.es/apidata/catalog/dataset?_pageSize=1",
            "https://datos.gob.es/robots.txt", "/apidata/",

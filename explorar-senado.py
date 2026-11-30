@@ -110,13 +110,23 @@ def buscar_pagina_viva(robots) -> None:
         if r.status_code == 200:
             print(f"  [OK     ] {url}")
             print(f"            {len(r.content)} bytes")
+            # Todos los enlaces a ficheros de datos, sin recortar: este
+            # listado es el inventario real de lo que publica el Senado.
             enlaces = sorted(set(re.findall(
-                r'href="([^"]*(?:datosabiertos|opendata|\.xml|\.json|\.csv|'
-                r'\.zip)[^"]*)"', r.text, re.IGNORECASE)))[:12]
+                r'href="([^"#]*\.(?:xml|json|csv|zip|xlsx?)[^"]*)"',
+                r.text, re.IGNORECASE)))
             if enlaces:
-                print(f"            enlaces de datos encontrados ({len(enlaces)}):")
+                print(f"            FICHEROS DE DATOS ({len(enlaces)}):")
                 for e in enlaces:
-                    print(f"              {e[:92]}")
+                    print(f"              {e[:96]}")
+            # Y las secciones del catálogo, para saber qué materias cubre.
+            secciones = sorted(set(re.findall(
+                r'href="(/web/[^"#]*(?:datosabiertos|senadores|iniciativas|'
+                r'votaciones|legis)[^"#]*)"', r.text, re.IGNORECASE)))[:25]
+            if secciones:
+                print(f"            SECCIONES ({len(secciones)}):")
+                for s in secciones:
+                    print(f"              {s[:96]}")
             encontrada = True
         else:
             print(f"  [FALLA  ] {url}\n            código {r.status_code}")
@@ -149,7 +159,12 @@ def consultar_catalogo() -> None:
                 tit = next((x.get("_value") for x in tit
                             if isinstance(x, dict) and x.get("_value")), None)
             print(f"      · {str(tit)[:76]}")
-            for dist in (it.get("distribution") or [])[:2]:
+            # El catálogo devuelve a veces una lista de distribuciones y
+            # a veces una sola suelta. Se normaliza antes de recorrerla.
+            dists = it.get("distribution") or []
+            if isinstance(dists, dict):
+                dists = [dists]
+            for dist in dists[:3]:
                 if isinstance(dist, dict) and dist.get("accessURL"):
                     print(f"        {str(dist['accessURL'])[:88]}")
 
