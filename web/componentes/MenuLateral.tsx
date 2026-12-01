@@ -25,7 +25,7 @@ const SECCIONES: Seccion[] = [
   { href: "/economia", etiqueta: "Economía y dinero público", icono: "◫", listo: true },
   { href: "/fuentes", etiqueta: "Fuentes y actualizaciones", icono: "⛉", listo: true },
   { href: "/congreso", etiqueta: "Congreso y Senado", icono: "▤", listo: true },
-  { href: "/gobierno", etiqueta: "Gobierno y administraciones", icono: "▣", listo: false },
+  { href: "/gobierno", etiqueta: "Gobierno y administraciones", icono: "▣", listo: true },
   { href: "/partidos", etiqueta: "Partidos y representantes", icono: "◑", listo: false },
   { href: "/territorios", etiqueta: "España por territorios", icono: "◈", listo: false },
   { href: "/verificador", etiqueta: "Verificador de información", icono: "✓", listo: true },

@@ -359,3 +359,70 @@ export async function representantes(
     [camara, busqueda, limite],
   );
 }
+
+// --- Gobierno y administraciones -------------------------------------------
+
+export type Organismo = {
+  departamento: string;
+  n_disposiciones: number;
+  ultima: string | null;
+  rangos: string | null;
+};
+
+export type Designacion = {
+  id: number;
+  nombre_completo: string;
+  denominacion: string;
+  fecha_alta: string | null;
+  fecha_baja: string | null;
+  identificador: string | null;
+  titulo: string | null;
+  url_original: string | null;
+  fuente_nombre: string;
+};
+
+/**
+ * Organismos que publican normativa, según lo que declara el propio BOE
+ * en cada disposición. No es un listado oficial de la Administración: es
+ * quién firma lo que se publica, que no es exactamente lo mismo.
+ */
+export async function organismos(limite = 40): Promise<Organismo[]> {
+  return consultar<Organismo>(
+    `
+    SELECT d.metadatos->>'departamento' AS departamento,
+           COUNT(*)::int AS n_disposiciones,
+           MAX(d.fecha_publicacion)::text AS ultima,
+           string_agg(DISTINCT d.metadatos->>'rango', ', '
+                      ORDER BY d.metadatos->>'rango') AS rangos
+      FROM documento d
+     WHERE d.tipo = 'disposicion'
+       AND d.metadatos->>'departamento' IS NOT NULL
+     GROUP BY 1
+     ORDER BY n_disposiciones DESC
+     LIMIT $1
+  `,
+    [limite],
+  );
+}
+
+/** Nombramientos y ceses extraídos de los Reales Decretos del BOE. */
+export async function designaciones(limite = 60): Promise<Designacion[]> {
+  return consultar<Designacion>(
+    `
+    SELECT c.id, p.nombre_completo, c.denominacion,
+           c.fecha_alta::text AS fecha_alta,
+           c.fecha_baja::text AS fecha_baja,
+           d.identificador_oficial AS identificador,
+           d.titulo, d.url_original,
+           f.nombre AS fuente_nombre
+      FROM cargo c
+      JOIN persona p ON p.id = c.persona_id
+      JOIN fuente f ON f.id = p.fuente_id
+      LEFT JOIN documento d ON d.id = c.documento_id
+     WHERE c.camara IS NULL
+     ORDER BY COALESCE(c.fecha_alta, c.fecha_baja) DESC NULLS LAST
+     LIMIT $1
+  `,
+    [limite],
+  );
+}

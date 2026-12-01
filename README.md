@@ -22,7 +22,7 @@ seguir el rastro hasta el documento oficial del que salió.
 | Conector del INE | ✅ Probado con datos reales | 4 indicadores económicos |
 | Troceado para búsqueda | ✅ Funcionando | Respeta los párrafos |
 | Pruebas automáticas | ✅ 42 pruebas | Sin tocar la red |
-| Web | ✅ 7 pantallas | Portada, buscador, economía, fuentes, ficha, asistente y verificador |
+| Web | ✅ 9 pantallas | Portada, buscador, economía, fuentes, ficha, cámaras, gobierno, asistente y verificador |
 | Automatización | ✅ Flujos de GitHub | Pruebas en cada cambio; datos a diario |
 | API de IA (FastAPI) | ✅ Funcionando | Asistente y verificador |
 | Asistente de IA (RAG) | ⚠️ Escrito, sin probar del todo | Necesita Ollama, ver abajo |
@@ -148,6 +148,12 @@ Preguntar:
 
 ```bash
 ../.venv/bin/python -m politica360.cli preguntar "qué regula el Real Decreto 1034/2026"
+```
+
+Extraer nombramientos y ceses de altos cargos del BOE ya recopilado:
+
+```bash
+../.venv/bin/python -m politica360.cli gobierno
 ```
 
 Comprobar qué dicen los documentos sobre una afirmación:

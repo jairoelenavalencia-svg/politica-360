@@ -176,6 +176,30 @@ def cmd_senado(args) -> int:
     return 0
 
 
+def cmd_gobierno(args) -> int:
+    """Extrae nombramientos y ceses de altos cargos del BOE ya recopilado."""
+    from .gobierno import procesar
+
+    try:
+        cuenta = procesar(limite=args.limite)
+    except RuntimeError as e:
+        print(f"\n  {e}\n", file=sys.stderr)
+        return 1
+
+    print("\n  Gobierno y administraciones")
+    print(f"  {'-' * 46}")
+    print(f"  Reales Decretos examinados . {cuenta['examinados']}")
+    print(f"  Nombramientos .............. {cuenta['nombramientos']}")
+    print(f"  Ceses ...................... {cuenta['ceses']}")
+    print(f"  Personas nuevas ............ {cuenta['personas_nuevas']}")
+    print(f"  Sin patrón reconocible ..... {cuenta['sin_patron']}")
+    if cuenta["sin_patron"]:
+        print("\n  Los títulos sin patrón reconocible NO se interpretan:")
+        print("  es preferible no extraer a atribuir un cargo por error.")
+    print()
+    return 0
+
+
 def cmd_diagnostico(_args) -> int:
     """Comprueba, desde ESTA máquina, qué fuentes oficiales responden."""
     from .diagnostico import comprobar_todas, informe
@@ -375,6 +399,12 @@ def main(argv: list[str] | None = None) -> int:
     se.add_argument("--tipo", type=int, action="append", default=None,
                     help="Tipos de fichero concretos (repetible).")
     se.set_defaults(func=cmd_senado)
+
+    go = sub.add_parser("gobierno",
+                        help="Extraer nombramientos y ceses del BOE")
+    go.add_argument("--limite", type=int, default=None,
+                    help="Número máximo de disposiciones a examinar.")
+    go.set_defaults(func=cmd_gobierno)
 
     sub.add_parser("diagnostico",
                    help="Comprobar qué fuentes responden desde esta máquina"

@@ -348,3 +348,21 @@ FROM documento d
 JOIN fuente f ON f.id = d.fuente_id
 LEFT JOIN documento_version v
        ON v.documento_id = d.id AND v.es_vigente;
+
+-- ============================================================================
+-- BLOQUE 5 — AJUSTES POSTERIORES
+-- Cambios sobre el esquema inicial. Se escriben de forma que puedan
+-- aplicarse una y otra vez sin romper nada, para que valgan tanto en una
+-- instalación nueva como en una que ya existía.
+-- ============================================================================
+
+-- El nombre de pila deja de ser obligatorio.
+--
+-- Por qué: no todas las fuentes separan nombre y apellidos. El Congreso
+-- publica "Apellidos, Nombre" y se puede partir; el BOE escribe el nombre
+-- completo seguido ("doña María Marcos Salvador") y ahí NO hay forma de
+-- saber dónde acaba el nombre y empiezan los apellidos sin adivinar. Como
+-- estos son nombres de personas reales a las que se atribuyen cargos
+-- públicos, se prefiere dejar el campo vacío antes que rellenarlo a ojo.
+-- `nombre_completo` sigue siendo obligatorio y es el que se muestra.
+ALTER TABLE persona ALTER COLUMN nombre DROP NOT NULL;
