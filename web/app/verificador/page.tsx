@@ -16,8 +16,10 @@ const ESTILOS: Record<string, { fondo: string; borde: string; texto: string }> =
 };
 
 const EJEMPLOS = [
+  "La tasa de paro es del 10%",
+  "El paro en Andalucía es del 25%",
+  "La inflación es del 4,1%",
   "Se ha aprobado un plan estatal de vivienda",
-  "El IPC ha subido este año",
 ];
 
 export default async function Verificador({
@@ -53,6 +55,13 @@ export default async function Verificador({
           intenciones. Y si no encuentra documentación, dirá que no hay
           evidencia suficiente, <strong>nunca que la afirmación sea falsa</strong>:
           son cosas distintas.
+        </p>
+        <p className="mt-2 text-sm leading-relaxed text-pizarra-700">
+          Cuando la afirmación da una <strong>cifra sobre un indicador
+          medido</strong> (el paro, la inflación, el PIB, la población), se
+          compara directamente con el dato oficial. Esa comprobación es
+          aritmética: no interviene ninguna inteligencia artificial y da
+          siempre el mismo resultado.
         </p>
       </div>
 
@@ -117,7 +126,9 @@ export default async function Verificador({
         </div>
       )}
 
-      {resultado && !resultado.disponible && (
+      {/* Si el servicio entero está caído ya se ha avisado arriba: repetir
+          el mismo mensaje dos veces solo confunde. */}
+      {salud.disponible && resultado && !resultado.disponible && (
         <ServicioCaido motivo={resultado.motivo} />
       )}
 

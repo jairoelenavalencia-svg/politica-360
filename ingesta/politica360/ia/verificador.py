@@ -100,6 +100,40 @@ class Evaluacion:
     motivo: str = ""
 
 
+MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+         "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+TRIMESTRES = ("1.er", "2.º", "3.er", "4.º")
+
+
+def _periodo_legible(periodo: str, periodicidad: str | None) -> str:
+    """'2026-07-01' + trimestral -> '3.er trimestre de 2026'.
+
+    Una fecha en crudo obliga al lector a traducirla mentalmente, y en un
+    veredicto sobre una afirmación eso es pedir demasiado.
+    """
+    try:
+        anyo, mes, _ = (int(x) for x in periodo.split("-"))
+    except (ValueError, AttributeError):
+        return periodo
+    # El artículo va dentro para que la frase quede natural: "en el 3.er
+    # trimestre de 2026", pero "en noviembre de 2026".
+    if periodicidad == "trimestral":
+        return f"el {TRIMESTRES[(mes - 1) // 3]} trimestre de {anyo}"
+    if periodicidad == "mensual":
+        return f"{MESES[mes - 1]} de {anyo}"
+    # La población se publica referida a una fecha concreta, no a un periodo.
+    dia = int(periodo.split("-")[2])
+    return f"los datos a {dia} de {MESES[mes - 1]} de {anyo}"
+
+
+def _formatear(valor: float, unidad: str | None) -> str:
+    if unidad == "Porcentaje":
+        return f"{valor:.2f}".rstrip("0").rstrip(".").replace(".", ",") + " %"
+    if abs(valor) >= 1000:
+        return f"{valor:,.0f}".replace(",", ".")
+    return f"{valor:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
 @dataclass
 class Resultado:
     veredicto: str
@@ -238,6 +272,58 @@ def _clasificar(afirmacion: str, fragmento: Fragmento, modelo: str) -> Evaluacio
 
 # ---------------------------------------------------------------------------
 
+def _verificar_con_datos(afirmacion: str) -> Resultado | None:
+    """Intenta resolver la afirmación comparando cifras, sin modelo.
+
+    Se hace ANTES de recurrir al modelo de lenguaje porque es más fiable:
+    comparar dos números da siempre el mismo resultado y se puede explicar
+    entero. Si la afirmación no es de ese tipo, devuelve None.
+    """
+    from ..verificador_datos import comprobar
+
+    try:
+        resultado = comprobar(afirmacion)
+    except Exception:  # noqa: BLE001
+        return None
+    if resultado is None:
+        return None
+
+    afirmado = _formatear(resultado.afirmado, resultado.unidad)
+    oficial = _formatear(resultado.oficial, resultado.unidad)
+    donde = ("" if resultado.territorio == "España"
+             else f" en {resultado.territorio}")
+
+    comun = (
+        f"Dato oficial: {resultado.etiqueta}{donde} es de {oficial} "
+        f"según {resultado.fuente}, en "
+        f"{_periodo_legible(resultado.periodo, resultado.periodicidad)}.\n\n"
+        f"La afirmación dice {afirmado}."
+    )
+
+    if resultado.coincide:
+        veredicto = CONFIRMADA
+        explicacion = (
+            f"{comun}\n\nLas dos cifras coinciden dentro del margen propio "
+            f"de la precisión con que está escrita la afirmación."
+        )
+    else:
+        veredicto = CONTRADICHA
+        explicacion = (
+            f"{comun}\n\nLas dos cifras no coinciden. Esto compara "
+            f"únicamente el número con el último dato publicado: si la "
+            f"afirmación se refería a otro periodo, a otro territorio o a "
+            f"otra medida, la discrepancia puede deberse a eso y no a un "
+            f"error."
+        )
+
+    return Resultado(
+        veredicto, ETIQUETAS[veredicto], explicacion, afirmacion,
+        evaluaciones=[],
+        avisos=[f"Comprobado contra los datos de {resultado.fuente}, "
+                f"sin intervención del modelo de lenguaje."],
+    )
+
+
 def verificar(afirmacion: str, modelo: str | None = None,
               limite: int = 8) -> Resultado:
     """Busca qué dicen los documentos oficiales sobre una afirmación."""
@@ -247,6 +333,11 @@ def verificar(afirmacion: str, modelo: str | None = None,
     if not afirmacion:
         return Resultado(SIN_EVIDENCIA, ETIQUETAS[SIN_EVIDENCIA],
                          "No se ha indicado ninguna afirmación.", afirmacion)
+
+    # Primero, la vía que no necesita modelo ni interpretación.
+    por_datos = _verificar_con_datos(afirmacion)
+    if por_datos is not None:
+        return por_datos
 
     fragmentos, avisos = recuperar(afirmacion, limite)
 

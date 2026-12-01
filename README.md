@@ -26,7 +26,7 @@ seguir el rastro hasta el documento oficial del que salió.
 | Automatización | ✅ Flujos de GitHub | Pruebas en cada cambio; datos a diario |
 | API de IA (FastAPI) | ✅ Funcionando | Asistente y verificador |
 | Asistente de IA (RAG) | ⚠️ Escrito, sin probar del todo | Necesita Ollama, ver abajo |
-| Verificador documental | ⚠️ Escrito, sin probar del todo | Criterio probado; falta el modelo |
+| Verificador documental | ✅ Cifras sin IA · ⚠️ textos sin probar | Las cifras se comprueban contra el INE sin modelo |
 | Conector del Congreso | ⚠️ Escrito, sin ejecutar | Su CDN filtra los servidores en la nube; ver abajo |
 | Conector del Senado | ⚠️ Escrito, sin ejecutar | Su servlet de datos, mapeado; ver `docs/02-senado-hallazgos.md` |
 
