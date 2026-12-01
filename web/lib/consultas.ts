@@ -426,3 +426,117 @@ export async function designaciones(limite = 60): Promise<Designacion[]> {
     [limite],
   );
 }
+
+// --- Fichas de representantes y partidos -----------------------------------
+
+export type FichaPersona = {
+  id: number;
+  nombre_completo: string;
+  fuente_nombre: string;
+  fuente_codigo: string;
+  url_ficha: string | null;
+  metadatos: Record<string, unknown>;
+};
+
+export type CargoDePersona = {
+  id: number;
+  denominacion: string;
+  camara: string | null;
+  circunscripcion: string | null;
+  grupo: string | null;
+  fecha_alta: string | null;
+  fecha_baja: string | null;
+  identificador: string | null;
+  titulo: string | null;
+  url_original: string | null;
+};
+
+export type PartidoConRepresentantes = {
+  id: number;
+  nombre: string;
+  siglas: string | null;
+};
+
+/** Ficha de una persona: quién es y de dónde sale ese dato. */
+export async function personaPorId(id: number): Promise<FichaPersona | null> {
+  const filas = await consultar<FichaPersona>(
+    `
+    SELECT p.id, p.nombre_completo, p.url_ficha_oficial AS url_ficha,
+           p.metadatos, f.nombre AS fuente_nombre, f.codigo AS fuente_codigo
+      FROM persona p
+      JOIN fuente f ON f.id = p.fuente_id
+     WHERE p.id = $1
+  `,
+    [id],
+  );
+  return filas[0] ?? null;
+}
+
+/** Todos los cargos de una persona, con el documento que los acredita. */
+export async function cargosDePersona(id: number): Promise<CargoDePersona[]> {
+  return consultar<CargoDePersona>(
+    `
+    SELECT c.id, c.denominacion, c.camara, c.circunscripcion,
+           g.nombre AS grupo,
+           c.fecha_alta::text AS fecha_alta,
+           c.fecha_baja::text AS fecha_baja,
+           d.identificador_oficial AS identificador,
+           d.titulo, d.url_original
+      FROM cargo c
+      LEFT JOIN grupo_parlamentario g ON g.id = c.grupo_id
+      LEFT JOIN documento d ON d.id = c.documento_id
+     WHERE c.persona_id = $1
+     ORDER BY COALESCE(c.fecha_alta, c.fecha_baja) DESC NULLS LAST
+  `,
+    [id],
+  );
+}
+
+/** Partidos registrados. Ojo: un partido NO es un grupo parlamentario. */
+export async function partidos(): Promise<PartidoConRepresentantes[]> {
+  return consultar<PartidoConRepresentantes>(`
+    SELECT id, nombre, siglas FROM partido ORDER BY nombre
+  `);
+}
+
+/** Grupos de todas las cámaras, con su número de miembros. */
+export async function todosLosGrupos(): Promise<
+  (GrupoConMiembros & { camara: string })[]
+> {
+  return consultar<GrupoConMiembros & { camara: string }>(`
+    SELECT g.id, g.camara, g.nombre, g.siglas,
+           COUNT(DISTINCT c.persona_id)::int AS n_miembros
+      FROM grupo_parlamentario g
+      LEFT JOIN cargo c ON c.grupo_id = g.id
+     GROUP BY g.id, g.camara, g.nombre, g.siglas
+     ORDER BY n_miembros DESC, g.nombre
+  `);
+}
+
+/** Personas con cargo, para el listado general. */
+export async function todasLasPersonas(
+  busqueda = "",
+  limite = 300,
+): Promise<
+  { id: number; nombre_completo: string; n_cargos: number;
+    ultimo_cargo: string | null; fuente_nombre: string }[]
+> {
+  return consultar(
+    `
+    SELECT p.id, p.nombre_completo, f.nombre AS fuente_nombre,
+           COUNT(c.id)::int AS n_cargos,
+           (SELECT x.denominacion FROM cargo x
+             WHERE x.persona_id = p.id
+             ORDER BY COALESCE(x.fecha_alta, x.fecha_baja) DESC NULLS LAST
+             LIMIT 1) AS ultimo_cargo
+      FROM persona p
+      JOIN fuente f ON f.id = p.fuente_id
+      LEFT JOIN cargo c ON c.persona_id = p.id
+     WHERE ($1 = '' OR p.nombre_completo ILIKE '%' || $1 || '%')
+     GROUP BY p.id, p.nombre_completo, f.nombre
+     ORDER BY p.nombre_completo
+     LIMIT $2
+  `,
+    [busqueda, limite],
+  );
+}

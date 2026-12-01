@@ -26,7 +26,7 @@ const SECCIONES: Seccion[] = [
   { href: "/fuentes", etiqueta: "Fuentes y actualizaciones", icono: "⛉", listo: true },
   { href: "/congreso", etiqueta: "Congreso y Senado", icono: "▤", listo: true },
   { href: "/gobierno", etiqueta: "Gobierno y administraciones", icono: "▣", listo: true },
-  { href: "/partidos", etiqueta: "Partidos y representantes", icono: "◑", listo: false },
+  { href: "/partidos", etiqueta: "Partidos y representantes", icono: "◑", listo: true },
   { href: "/territorios", etiqueta: "España por territorios", icono: "◈", listo: false },
   { href: "/verificador", etiqueta: "Verificador de información", icono: "✓", listo: true },
   { href: "/asistente", etiqueta: "Asistente político", icono: "◐", listo: true },

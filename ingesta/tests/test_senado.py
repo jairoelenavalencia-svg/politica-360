@@ -296,3 +296,41 @@ def test_los_tipos_4_y_6_estan_y_en_ese_orden():
     assert 4 in TIPOS_GLOBALES and 6 in TIPOS_GLOBALES
     assert TIPOS_GLOBALES.index(4) < TIPOS_GLOBALES.index(6), (
         "Si los senadores se leen antes que los grupos, quedan con el código")
+
+
+# ---------------------------------------------------------------------------
+# Partidos
+#
+# REGRESIÓN: el nodo raíz del fichero se llama "GruposYpartidos" y CONTIENE
+# la palabra "partidos". Buscar los partidos por "contiene" hacía que la
+# propia raíz colara como si fuera uno, y además impedía que saltara el
+# aviso de que no hay ninguno.
+# ---------------------------------------------------------------------------
+
+def _nodos_de_partido(xml: str) -> list[str]:
+    """Replica el criterio de selección del conector."""
+    raiz = ET.fromstring(xml)
+    return [e.tag for e in raiz.iter()
+            if e is not raiz
+            and e.tag.lower().startswith(("partido", "formacion"))]
+
+
+def test_la_raiz_no_cuenta_como_partido():
+    xml = ("<GruposYpartidos><Grupo><datosCabecera><codigo>802</codigo>"
+           "<nombre>GRUPO MIXTO</nombre></datosCabecera></Grupo>"
+           "</GruposYpartidos>")
+    assert _nodos_de_partido(xml) == []
+
+
+def test_los_partidos_de_verdad_si_cuentan():
+    xml = ("<GruposYpartidos>"
+           "<Partido><nombre>Partido Popular</nombre></Partido>"
+           "<FormacionPolitica><nombre>Otra</nombre></FormacionPolitica>"
+           "</GruposYpartidos>")
+    assert _nodos_de_partido(xml) == ["Partido", "FormacionPolitica"]
+
+
+def test_un_grupo_no_es_un_partido():
+    """La distinción que sostiene toda la pantalla de partidos."""
+    xml = "<GruposYpartidos><Grupo><nombre>GRUPO X</nombre></Grupo></GruposYpartidos>"
+    assert _nodos_de_partido(xml) == []

@@ -274,6 +274,8 @@ class ConectorSenado(Conector):
                      WHERE id=%s
                 """, (nombre, str(codigo), grupo["id"]))
 
+        self._guardar_partidos(con, raiz, cuenta)
+
         con.commit()
         if not mapa:
             self.avisos.append(
@@ -281,6 +283,73 @@ class ConectorSenado(Conector):
                 "Los senadores quedarán con el código del grupo.")
             cuenta["errores"] += 1
         return mapa
+
+    def _guardar_partidos(self, con: Any, raiz: ET.Element,
+                          cuenta: dict) -> None:
+        """Guarda los partidos, que NO son lo mismo que los grupos.
+
+        Un grupo parlamentario puede reunir a varios partidos: el Grupo
+        Plural del Senado agrupa a Junts, Coalición Canaria, AHI y BNG.
+        Mezclarlos daría una foto falsa de quién representa a quién, así que
+        se guardan por separado.
+
+        El fichero se llama "GruposYpartidos", pero no está documentado cómo
+        marca unos y otros. Se buscan nodos cuya etiqueta hable de partido o
+        de formación, y si no aparece ninguno se deja constancia en vez de
+        dar por hecho que no los hay.
+        """
+        nodos: list[ET.Element] = []
+        for elemento in raiz.iter():
+            # El nodo raíz se llama "GruposYpartidos" y CONTIENE la palabra
+            # "partidos", así que buscar por "contiene" lo colaba como si
+            # fuera un partido, y de paso impedía que saltara el aviso de
+            # que no hay ninguno. Se compara por el principio de la etiqueta
+            # y se excluye la raíz.
+            if elemento is raiz:
+                continue
+            if elemento.tag.lower().startswith(("partido", "formacion")):
+                nodos.append(elemento)
+
+        if not nodos:
+            self.avisos.append(
+                "El fichero de grupos y partidos no contiene ningún nodo de "
+                "partido reconocible. Solo se han guardado los grupos "
+                f"parlamentarios. Etiquetas presentes: "
+                f"{sorted({e.tag for e in raiz.iter()})[:12]}")
+            return
+
+        guardados = 0
+        for nodo in nodos:
+            registro = _a_diccionario(nodo)
+            cabecera = registro.get("datosCabecera")
+            datos = cabecera if isinstance(cabecera, dict) else registro
+
+            nombre = _buscar_campo(datos, "nombre", "denominacion",
+                                   "descripcion")
+            if not nombre:
+                # A veces el nombre es el propio texto del nodo.
+                nombre = _texto(nodo)
+            if not nombre:
+                continue
+
+            siglas = _buscar_campo(datos, "siglas", "acronimo", "abreviatura")
+            # Las siglas son únicas en la tabla; sin ellas se usa el nombre
+            # recortado, que es lo único estable que tenemos.
+            clave = (siglas or nombre)[:60]
+
+            existe = db.uno(con, "SELECT id FROM partido WHERE siglas=%s",
+                            (clave,))
+            if existe is None:
+                db.ejecutar(con, """
+                    INSERT INTO partido (nombre, siglas, metadatos)
+                    VALUES (%s,%s,%s)
+                """, (nombre, clave,
+                      json.dumps({"origen": "senado", **registro},
+                                 ensure_ascii=False, default=str)))
+                guardados += 1
+
+        if guardados:
+            cuenta["nuevos"] = cuenta.get("nuevos", 0) + guardados
 
     # -- Normalización de senadores ----------------------------------------
 
