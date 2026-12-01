@@ -241,7 +241,10 @@ def cmd_progreso(args) -> int:
                 SELECT f.codigo,
                        (SELECT COUNT(*) FROM documento d
                          WHERE d.fuente_id = f.id)::int AS documentos,
-                       e.estado, e.inicio::text AS desde
+                       e.estado, e.inicio::text AS desde,
+                       e.parametros,
+                       (SELECT MIN(d.fecha_publicacion)::text FROM documento d
+                         WHERE d.fuente_id = f.id) AS dia_mas_antiguo
                   FROM ejecucion_ingesta e
                   JOIN fuente f ON f.id = e.fuente_id
                  WHERE e.estado = 'en_curso'
@@ -260,6 +263,12 @@ def cmd_progreso(args) -> int:
             primero, inicio = documentos, time.time()
 
         linea = f"  {fila['codigo']}: {documentos} documentos"
+        # El BOE recorre los días del más reciente al más antiguo, así que
+        # la fecha más vieja que haya entrado dice por dónde va. Es una
+        # medida real del avance, a diferencia de estimar cuántas
+        # disposiciones publica el BOE al día, que varía mucho.
+        if fila.get("dia_mas_antiguo"):
+            linea += f"  ·  va por el {fila['dia_mas_antiguo']}"
         if anterior is not None:
             linea += f"  (+{documentos - anterior} en {args.cada}s)"
             transcurrido = time.time() - inicio
