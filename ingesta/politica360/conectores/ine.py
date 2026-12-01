@@ -97,6 +97,52 @@ CATALOGO_MVP: list[dict] = [
 ]
 
 
+# Nombres de los territorios TAL COMO LOS ESCRIBE EL INE. No se normalizan
+# ni se "arreglan" ("Balears, Illes", "Rioja, La"): son los oficiales en sus
+# ficheros, y cambiarlos impediría volver a casarlos con la fuente.
+TERRITORIOS: tuple[str, ...] = (
+    "Total Nacional", "Andalucía", "Aragón", "Asturias, Principado de",
+    "Balears, Illes", "Canarias", "Cantabria", "Castilla - La Mancha",
+    "Castilla y León", "Cataluña", "Ceuta", "Comunitat Valenciana",
+    "Extremadura", "Galicia", "Madrid, Comunidad de", "Melilla",
+    "Murcia, Región de", "Navarra, Comunidad Foral de", "País Vasco",
+    "Rioja, La",
+)
+
+# Indicadores con desglose territorial. A diferencia del catálogo nacional,
+# aquí se espera UNA SERIE POR TERRITORIO, no una sola.
+#
+# El orden de las partes del nombre cambia de una serie a otra: unas veces
+# el territorio va al principio y otras en medio. Por eso el territorio se
+# identifica buscando cuál de la lista aparece en el nombre, en vez de
+# contar posiciones.
+CATALOGO_TERRITORIAL: list[dict] = [
+    {
+        "clave": "tasa_paro_territorio",
+        "tabla": 14506,  # Tasas de paro por grupos de edad, sexo y CCAA
+        "contiene": "Ambos sexos",
+        "termina_en": "Total.",
+        "nombre": "Tasa de paro",
+        "unidad": "Porcentaje",
+        "periodicidad": "trimestral",
+        "verificada": "2026-12-01 (último dato: tercer trimestre de 2026)",
+    },
+]
+
+
+def territorio_de(nombre: str) -> str | None:
+    """Identifica el territorio al que se refiere una serie del INE.
+
+    Se comprueban primero los nombres más largos, para que "Castilla y León"
+    no se confunda con una coincidencia más corta.
+    """
+    texto = nombre.lower()
+    for territorio in sorted(TERRITORIOS, key=len, reverse=True):
+        if territorio.lower() in texto:
+            return territorio
+    return None
+
+
 class ConectorINE(Conector):
     codigo = "ine"
     nombre = "Instituto Nacional de Estadística"
@@ -141,7 +187,7 @@ class ConectorINE(Conector):
 
     def _guardar_serie(self, con: Any, fuente_id: int,
                        ejecucion_id: int, entrada: dict, serie: dict,
-                       cuenta: dict) -> None:
+                       cuenta: dict, territorio: str | None = None) -> None:
         url = URL_TABLA.format(tabla=entrada["tabla"])
         cod = serie.get("COD")
         if not cod:
@@ -154,8 +200,15 @@ class ConectorINE(Conector):
              WHERE fuente_id=%s AND codigo_origen=%s
         """, (fuente_id, cod))
 
+        ambito = "nacional" if territorio in (None, "Total Nacional") \
+            else "autonomico"
+        etiqueta_territorio = territorio or "España"
+        nombre_mostrado = (f"{entrada['nombre']} — {territorio}"
+                           if territorio else entrada["nombre"])
+
         metadatos = {
             "clave_catalogo": entrada["clave"],
+            "territorio": territorio,
             "tabla_ine": entrada["tabla"],
             "nombre_ine": serie.get("Nombre"),
             "fk_unidad": serie.get("FK_Unidad"),
@@ -166,16 +219,19 @@ class ConectorINE(Conector):
         if fila:
             serie_id = fila["id"]
             db.ejecutar(con, """
-                UPDATE serie_estadistica SET nombre=%s, metadatos=%s WHERE id=%s
-            """, (entrada["nombre"], json.dumps(metadatos, default=str), serie_id))
+                UPDATE serie_estadistica
+                   SET nombre=%s, metadatos=%s, ambito=%s, territorio=%s
+                 WHERE id=%s
+            """, (nombre_mostrado, json.dumps(metadatos, default=str),
+                  ambito, etiqueta_territorio, serie_id))
         else:
             nueva = db.uno(con, """
                 INSERT INTO serie_estadistica
                     (fuente_id, codigo_origen, nombre, unidad, periodicidad,
                      ambito, territorio, url_original, metadatos)
-                VALUES (%s,%s,%s,%s,%s,'nacional','España',%s,%s) RETURNING id
-            """, (fuente_id, cod, entrada["nombre"], entrada["unidad"],
-                  entrada["periodicidad"], url,
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+            """, (fuente_id, cod, nombre_mostrado, entrada["unidad"],
+                  entrada["periodicidad"], ambito, etiqueta_territorio, url,
                   json.dumps(metadatos, default=str)))
             serie_id = nueva["id"]
 
@@ -227,11 +283,13 @@ class ConectorINE(Conector):
 
     def recopilar(self, con: Any, fuente_id: int,
                   ejecucion_id: int, *, periodos: int = 60,
-                  claves: list[str] | None = None, **_: Any) -> dict:
+                  claves: list[str] | None = None,
+                  territorios: bool = True, **_: Any) -> dict:
         """Trae los indicadores del catálogo.
 
-        periodos  cuántos periodos recientes pedir de cada serie
-        claves    limitar a ciertas claves del catálogo (para pruebas)
+        periodos     cuántos periodos recientes pedir de cada serie
+        claves       limitar a ciertas claves del catálogo (para pruebas)
+        territorios  incluir también el desglose por comunidad autónoma
         """
         cuenta = {"examinados": 0, "nuevos": 0, "modificados": 0,
                   "sin_cambios": 0, "errores": 0}
@@ -289,7 +347,71 @@ class ConectorINE(Conector):
             self._guardar_serie(con, fuente_id, ejecucion_id, entrada,
                                 serie, cuenta)
 
+        if territorios:
+            self._recopilar_territorios(con, fuente_id, ejecucion_id, periodos,
+                                        cuenta)
         return cuenta
+
+    def _recopilar_territorios(self, con: Any, fuente_id: int,
+                               ejecucion_id: int, periodos: int,
+                               cuenta: dict) -> None:
+        """Trae los indicadores con desglose por comunidad autónoma.
+
+        Aquí sí se esperan VARIAS series: una por territorio. Lo que se
+        comprueba es que aparezcan todos los territorios conocidos; si falta
+        alguno, se avisa, porque una comparativa a la que le faltan
+        comunidades induce a error con solo mirarla.
+        """
+        for entrada in CATALOGO_TERRITORIAL:
+            url = URL_TABLA.format(tabla=entrada["tabla"])
+            try:
+                series = self.pedir_json(url, params={"nult": periodos})
+            except ErrorFuente as e:
+                cuenta["errores"] += 1
+                self.avisos.append(f"{entrada['clave']}: {e}")
+                continue
+
+            if not isinstance(series, list):
+                cuenta["errores"] += 1
+                self.avisos.append(
+                    f"{entrada['clave']}: se esperaba una lista de series.")
+                continue
+
+            contiene = entrada["contiene"].lower()
+            termina = entrada.get("termina_en", "").lower()
+
+            vistos: set[str] = set()
+            for serie in series:
+                nombre = str(serie.get("Nombre", ""))
+                if contiene not in nombre.lower():
+                    continue
+                if termina and not nombre.strip().lower().endswith(termina):
+                    continue
+
+                territorio = territorio_de(nombre)
+                if territorio is None:
+                    # Fallo ruidoso: una serie que pasa el filtro pero cuyo
+                    # territorio no reconocemos significa que el INE ha
+                    # cambiado cómo los escribe.
+                    cuenta["errores"] += 1
+                    self.avisos.append(
+                        f"{entrada['clave']}: no se reconoce el territorio "
+                        f"de la serie «{nombre[:70]}».")
+                    continue
+                if territorio in vistos:
+                    continue
+                vistos.add(territorio)
+
+                self._guardar_serie(con, fuente_id, ejecucion_id, entrada,
+                                    serie, cuenta, territorio=territorio)
+
+            faltan = [t for t in TERRITORIOS if t not in vistos]
+            if faltan:
+                self.avisos.append(
+                    f"{entrada['clave']}: faltan {len(faltan)} territorios "
+                    f"({', '.join(faltan[:5])}"
+                    f"{'…' if len(faltan) > 5 else ''}). La comparativa "
+                    f"estará incompleta.")
 
     def _comprobar_frescura(self, entrada: dict, serie: dict,
                             cuenta: dict) -> None:

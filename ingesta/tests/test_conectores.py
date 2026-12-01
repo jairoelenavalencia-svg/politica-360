@@ -182,3 +182,61 @@ def test_catalogo_periodicidades_conocidas():
     for entrada in CATALOGO_MVP:
         assert entrada["periodicidad"] in MARGEN_DIAS, \
             f"Periodicidad '{entrada['periodicidad']}' sin margen definido"
+
+
+# ---------------------------------------------------------------------------
+# Territorios del INE
+#
+# El orden de las partes del nombre de una serie cambia de una a otra: unas
+# veces el territorio va al principio y otras en medio. Por eso se identifica
+# buscándolo en una lista conocida, no contando posiciones.
+# ---------------------------------------------------------------------------
+
+from politica360.conectores.ine import TERRITORIOS, territorio_de
+
+
+@pytest.mark.parametrize("nombre,esperado", [
+    ("Tasa de paro de la población. Ambos sexos. Andalucía. Total.",
+     "Andalucía"),
+    ("Total Nacional. Tasa de paro de la población. Ambos sexos. Total.",
+     "Total Nacional"),
+    ("Tasa de paro de la población. Ambos sexos. Balears, Illes. Total.",
+     "Balears, Illes"),
+    ("Tasa de paro. Ambos sexos. Navarra, Comunidad Foral de. Total.",
+     "Navarra, Comunidad Foral de"),
+    ("Tasa de paro. Ambos sexos. Rioja, La. Total.", "Rioja, La"),
+])
+def test_identifica_el_territorio(nombre, esperado):
+    assert territorio_de(nombre) == esperado
+
+
+def test_el_territorio_puede_ir_en_cualquier_posicion():
+    """REGRESIÓN: el INE no coloca el territorio siempre en el mismo sitio."""
+    al_principio = "Cataluña. Tasa de paro. Ambos sexos. Total."
+    en_medio = "Tasa de paro. Ambos sexos. Cataluña. Total."
+    assert territorio_de(al_principio) == territorio_de(en_medio) == "Cataluña"
+
+
+def test_sin_territorio_reconocible_devuelve_none():
+    """Mejor no guardar que atribuir un dato al territorio equivocado."""
+    assert territorio_de("Serie sin territorio conocido") is None
+    assert territorio_de("") is None
+
+
+def test_estan_las_diecinueve_comunidades_y_ciudades():
+    """17 comunidades + Ceuta + Melilla, más el total nacional."""
+    assert len(TERRITORIOS) == 20
+    assert "Total Nacional" in TERRITORIOS
+    assert "Ceuta" in TERRITORIOS and "Melilla" in TERRITORIOS
+
+
+def test_no_se_renombran_los_territorios():
+    """Se usan los nombres del INE, no versiones 'arregladas'.
+
+    Si se cambiaran por "Islas Baleares" o "La Rioja", dejarían de casar con
+    lo que devuelve la fuente.
+    """
+    assert "Balears, Illes" in TERRITORIOS
+    assert "Rioja, La" in TERRITORIOS
+    assert "Islas Baleares" not in TERRITORIOS
+    assert "La Rioja" not in TERRITORIOS

@@ -19,10 +19,10 @@ seguir el rastro hasta el documento oficial del que salió.
 |---|---|---|
 | Base de datos con trazabilidad | ✅ Funcionando | 15 tablas, histórico protegido |
 | Conector del BOE | ✅ Probado con datos reales | Sumario diario + texto de cada disposición |
-| Conector del INE | ✅ Probado con datos reales | 4 indicadores económicos |
+| Conector del INE | ✅ Probado con datos reales | 4 indicadores nacionales + paro por comunidad |
 | Troceado para búsqueda | ✅ Funcionando | Respeta los párrafos |
 | Pruebas automáticas | ✅ 42 pruebas | Sin tocar la red |
-| Web | ✅ 11 pantallas | Portada, buscador, economía, fuentes, ficha, cámaras, gobierno, partidos, ficha de representante, asistente y verificador |
+| Web | ✅ 12 pantallas | Portada, buscador, economía, fuentes, ficha, cámaras, gobierno, partidos, ficha de representante, territorios, asistente y verificador |
 | Automatización | ✅ Flujos de GitHub | Pruebas en cada cambio; datos a diario |
 | API de IA (FastAPI) | ✅ Funcionando | Asistente y verificador |
 | Asistente de IA (RAG) | ⚠️ Escrito, sin probar del todo | Necesita Ollama, ver abajo |

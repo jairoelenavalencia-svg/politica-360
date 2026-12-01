@@ -540,3 +540,86 @@ export async function todasLasPersonas(
     [busqueda, limite],
   );
 }
+
+// --- España por territorios ------------------------------------------------
+
+export type ValorTerritorial = {
+  territorio: string;
+  valor: string;
+  periodo: string;
+  unidad: string | null;
+  nombre: string;
+  periodicidad: string | null;
+  fuente_nombre: string;
+  url_original: string | null;
+};
+
+export type NormativaTerritorial = {
+  departamento: string;
+  n_disposiciones: number;
+  ultima: string | null;
+};
+
+export type CircunscripcionSenado = {
+  circunscripcion: string;
+  n_senadores: number;
+};
+
+/**
+ * Último valor de un indicador en cada territorio.
+ *
+ * Solo sirve para comparar si TODOS los territorios traen el mismo periodo;
+ * por eso el periodo viaja con cada valor y la pantalla avisa si no
+ * coinciden. Comparar el paro de un trimestre con el de otro sería un error
+ * difícil de detectar a simple vista.
+ */
+export async function comparativaTerritorial(
+  clave: string,
+): Promise<ValorTerritorial[]> {
+  return consultar<ValorTerritorial>(
+    `
+    SELECT DISTINCT ON (s.territorio)
+           s.territorio, v.valor::text AS valor, v.periodo::text AS periodo,
+           s.unidad, s.nombre, s.periodicidad,
+           f.nombre AS fuente_nombre, s.url_original
+      FROM serie_estadistica s
+      JOIN valor_serie v ON v.serie_id = s.id AND v.es_vigente
+      JOIN fuente f ON f.id = s.fuente_id
+     WHERE s.metadatos->>'clave_catalogo' = $1
+     ORDER BY s.territorio, v.periodo DESC
+  `,
+    [clave],
+  );
+}
+
+/** Comunidades autónomas que publican normativa en el BOE. */
+export async function normativaAutonomica(): Promise<NormativaTerritorial[]> {
+  return consultar<NormativaTerritorial>(`
+    SELECT d.metadatos->>'departamento' AS departamento,
+           COUNT(*)::int AS n_disposiciones,
+           MAX(d.fecha_publicacion)::text AS ultima
+      FROM documento d
+     WHERE d.tipo = 'disposicion'
+       AND (d.metadatos->>'departamento' ILIKE 'Comunidad%'
+            OR d.metadatos->>'departamento' ILIKE 'Comunitat%'
+            OR d.metadatos->>'departamento' ILIKE '%Principado%'
+            OR d.metadatos->>'departamento' ILIKE 'Ciudad de%'
+            OR d.metadatos->>'departamento' ILIKE 'Administración Local%')
+     GROUP BY 1
+     ORDER BY n_disposiciones DESC
+  `);
+}
+
+/** Senadores por circunscripción, según los datos del Senado. */
+export async function senadoresPorCircunscripcion(): Promise<
+  CircunscripcionSenado[]
+> {
+  return consultar<CircunscripcionSenado>(`
+    SELECT c.circunscripcion,
+           COUNT(DISTINCT c.persona_id)::int AS n_senadores
+      FROM cargo c
+     WHERE c.camara = 'senado' AND c.circunscripcion IS NOT NULL
+     GROUP BY 1
+     ORDER BY n_senadores DESC, c.circunscripcion
+  `);
+}
