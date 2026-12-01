@@ -153,10 +153,27 @@ def procesar(limite: int | None = None) -> dict:
              WHERE fuente_id = %s
                AND metadatos->>'rango' = 'Real Decreto'
                AND (titulo ILIKE '%%se nombra%%'
-                    OR titulo ILIKE '%%se dispone el cese%%')
+                    OR titulo ILIKE '%%se designa%%'
+                    OR titulo ILIKE '%%se dispone el cese%%'
+                    OR titulo ILIKE '%%se declara el cese%%')
              ORDER BY fecha_publicacion DESC
              LIMIT %s
         """, (fuente_id, limite) if limite else (fuente_id, None))
+
+        if not documentos:
+            # Sin esto, un "0 examinados" deja sin saber si es que no hay
+            # nombramientos en lo recopilado o si el filtro está mal puesto.
+            contexto = db.uno(con, """
+                SELECT COUNT(*)::int AS disposiciones,
+                       COUNT(*) FILTER (
+                           WHERE metadatos->>'rango' = 'Real Decreto')::int
+                           AS reales_decretos,
+                       MIN(fecha_publicacion)::text AS desde,
+                       MAX(fecha_publicacion)::text AS hasta
+                  FROM documento
+                 WHERE fuente_id = %s AND tipo = 'disposicion'
+            """, (fuente_id,))
+            cuenta["contexto"] = contexto or {}
 
         for doc in documentos:
             cuenta["examinados"] += 1

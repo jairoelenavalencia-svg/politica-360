@@ -196,6 +196,27 @@ def cmd_gobierno(args) -> int:
     if cuenta["sin_patron"]:
         print("\n  Los títulos sin patrón reconocible NO se interpretan:")
         print("  es preferible no extraer a atribuir un cargo por error.")
+
+    contexto = cuenta.get("contexto")
+    if contexto is not None:
+        disposiciones = contexto.get("disposiciones", 0)
+        decretos = contexto.get("reales_decretos", 0)
+        print("\n  No se ha encontrado ningún nombramiento ni cese.")
+        plural_d = "disposición" if disposiciones == 1 else "disposiciones"
+        plural_r = ("1 es Real Decreto" if decretos == 1
+                    else f"{decretos} son Reales Decretos")
+        periodo = (f" (del {contexto['desde']} al {contexto['hasta']})"
+                   if contexto.get("desde") else "")
+        print(f"  Entre lo recopilado hay {disposiciones} {plural_d} del BOE,")
+        print(f"  de las cuales {plural_r}{periodo}.")
+        if not disposiciones:
+            print("\n  No hay nada del BOE todavía. Recopílalo con:")
+            print("    python -m politica360.cli boe --dias 15")
+        else:
+            print("\n  Los nombramientos de altos cargos no se publican a")
+            print("  diario. Con unos pocos días puede no haber ninguno.")
+            print("  Prueba a recopilar más:")
+            print("    python -m politica360.cli boe --dias 20")
     print()
     return 0
 
