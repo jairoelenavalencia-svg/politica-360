@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Iterator
 
 
+from .. import db
 from .base import Conector, ErrorFuente
 
 URL_SUMARIO = "https://www.boe.es/datosabiertos/api/boe/sumario/{fecha}"
@@ -161,14 +162,24 @@ class ConectorBOE(Conector):
     def recopilar(self, con: Any, fuente_id: int,
                   ejecucion_id: int, *, fecha: date | None = None,
                   dias: int = 1, limite_por_dia: int | None = None,
-                  con_texto: bool = True, **_: Any) -> dict:
+                  con_texto: bool = True, saltar_existentes: bool = False,
+                  **_: Any) -> dict:
         """Recopila el BOE de uno o varios días.
 
-        fecha           día final (por defecto, hoy)
-        dias            cuántos días hacia atrás incluir
-        limite_por_dia  tope de disposiciones por día (para pruebas)
-        con_texto       si False, no descarga el XML de cada disposición
+        fecha              día final (por defecto, hoy)
+        dias               cuántos días hacia atrás incluir
+        limite_por_dia     tope de disposiciones por día (para pruebas)
+        con_texto          si False, no descarga el XML de cada disposición
+        saltar_existentes  no vuelve a descargar lo que ya está guardado
+
+        Sobre `saltar_existentes`: una recopilación larga puede cortarse a
+        medias (el ordenador se suspende, se va la red). Lo descargado no se
+        pierde, pero al reintentarlo se vuelve a descargar todo desde el
+        principio, que es media hora tirada. Con esta opción se retoma donde
+        se quedó. A cambio NO detecta que el BOE haya modificado algo que ya
+        teníamos, así que es para reanudar, no para la actualización diaria.
         """
+        self._saltar_existentes = saltar_existentes
         fecha_final = fecha or date.today()
         cuenta = {"examinados": 0, "nuevos": 0, "modificados": 0,
                   "sin_cambios": 0, "errores": 0}
@@ -236,6 +247,17 @@ class ConectorBOE(Conector):
                 break
             examinados_hoy += 1
             cuenta["examinados"] += 1
+
+            if getattr(self, "_saltar_existentes", False):
+                ya_guardado = db.uno(con, """
+                    SELECT 1 AS existe FROM documento d
+                     JOIN documento_version v ON v.documento_id = d.id
+                     WHERE d.fuente_id = %s AND d.identificador_oficial = %s
+                     LIMIT 1
+                """, (fuente_id, ident))
+                if ya_guardado:
+                    cuenta["sin_cambios"] += 1
+                    continue
 
             ctx = entrada.get("_contexto", {})
             url_html = entrada.get("url_html") or URL_XML.format(id=ident)

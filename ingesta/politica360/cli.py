@@ -89,7 +89,8 @@ def cmd_boe(args) -> int:
     try:
         cuenta = conector.ejecutar(
             fecha=args.fecha, dias=args.dias,
-            limite_por_dia=args.limite, con_texto=not args.sin_texto)
+            limite_por_dia=args.limite, con_texto=not args.sin_texto,
+            saltar_existentes=args.reanudar)
     except ErrorFuente as e:
         print(f"\n  ERROR con la fuente BOE: {e}\n", file=sys.stderr)
         return 1
@@ -449,6 +450,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="Tope de disposiciones por día (para pruebas).")
     b.add_argument("--sin-texto", action="store_true",
                    help="No descargar el texto completo de cada disposición.")
+    b.add_argument("--reanudar", action="store_true",
+                   help="Saltar lo ya descargado (para retomar una "
+                        "recopilación interrumpida).")
     b.set_defaults(func=cmd_boe)
 
     i = sub.add_parser("ine", help="Recopilar indicadores del INE")
