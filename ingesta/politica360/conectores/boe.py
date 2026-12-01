@@ -173,10 +173,25 @@ class ConectorBOE(Conector):
         cuenta = {"examinados": 0, "nuevos": 0, "modificados": 0,
                   "sin_cambios": 0, "errores": 0}
 
+        if dias > 1:
+            self.informar(f"  Recopilando {dias} días del BOE, del "
+                          f"{(fecha_final - timedelta(days=dias - 1)).isoformat()} "
+                          f"al {fecha_final.isoformat()}.")
+            self.informar("  Se descarga el texto completo de cada "
+                          "disposición, con pausa entre peticiones.\n")
+
         for desplazamiento in range(dias):
             dia = fecha_final - timedelta(days=desplazamiento)
+            self.informar(f"  [{desplazamiento + 1}/{dias}] {dia.isoformat()} ",
+                          fin="")
+            antes = cuenta["examinados"]
             self._recopilar_dia(con, fuente_id, ejecucion_id, dia, cuenta,
                                 limite_por_dia, con_texto)
+            nuevas = cuenta["examinados"] - antes
+            self.informar(f"· {nuevas} disposiciones "
+                          f"(total: {cuenta['examinados']})")
+        if dias > 1:
+            self.informar("")
         return cuenta
 
     def _recopilar_dia(self, con, fuente_id, ejecucion_id, dia: date,
@@ -254,3 +269,7 @@ class ConectorBOE(Conector):
             )
             clave_cuenta = "nuevos" if resultado == "nuevo" else resultado
             cuenta[clave_cuenta] = cuenta.get(clave_cuenta, 0) + 1
+
+            # Un punto cada diez disposiciones: señal de vida barata.
+            if examinados_hoy % 10 == 0:
+                self.informar(".", fin="")

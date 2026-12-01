@@ -43,11 +43,20 @@ class Conector(ABC):
     condiciones_reutilizacion: str | None = None
     url_condiciones: str | None = None
 
-    def __init__(self) -> None:
+    def __init__(self, silencioso: bool = False) -> None:
+        # Sin esto, una recopilación de varios días pasa media hora sin dar
+        # señales de vida y no hay forma de distinguir "va lento" de "se ha
+        # colgado". En GitHub Actions se silencia para no llenar el registro.
+        self.silencioso = silencioso
         self.sesion = requests.Session()
         self.sesion.headers["User-Agent"] = config.USER_AGENT
         self._ultima_peticion = 0.0
         self.avisos: list[str] = []
+
+    def informar(self, texto: str, fin: str = "\n") -> None:
+        """Escribe el avance en pantalla, al momento."""
+        if not self.silencioso:
+            print(texto, end=fin, flush=True)
 
     # -- Red ---------------------------------------------------------------
 
