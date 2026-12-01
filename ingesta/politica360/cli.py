@@ -221,6 +221,60 @@ def cmd_gobierno(args) -> int:
     return 0
 
 
+def cmd_progreso(args) -> int:
+    """Vigila una recopilación que está en marcha en otra ventana.
+
+    Existe porque una recopilación larga se lanza en una ventana y deja a
+    quien la ejecuta sin saber si avanza. Esto lo mira desde fuera, contando
+    documentos en la base de datos.
+    """
+    import time
+
+    anterior: int | None = None
+    inicio = time.time()
+    primero: int | None = None
+
+    while True:
+        with db.conexion() as con:
+            fila = db.uno(con, """
+                SELECT f.codigo,
+                       (SELECT COUNT(*) FROM documento d
+                         WHERE d.fuente_id = f.id)::int AS documentos,
+                       e.estado, e.inicio::text AS desde
+                  FROM ejecucion_ingesta e
+                  JOIN fuente f ON f.id = e.fuente_id
+                 WHERE e.estado = 'en_curso'
+                 ORDER BY e.inicio DESC LIMIT 1
+            """)
+
+        if fila is None:
+            print("\n  No hay ninguna recopilación en marcha.")
+            if anterior is not None:
+                print(f"  La última terminó con {anterior} documentos.")
+            print()
+            return 0
+
+        documentos = fila["documentos"]
+        if primero is None:
+            primero, inicio = documentos, time.time()
+
+        linea = f"  {fila['codigo']}: {documentos} documentos"
+        if anterior is not None:
+            linea += f"  (+{documentos - anterior} en {args.cada}s)"
+            transcurrido = time.time() - inicio
+            ritmo = (documentos - primero) / transcurrido if transcurrido else 0
+            if ritmo > 0 and args.objetivo:
+                faltan = max(args.objetivo - documentos, 0)
+                minutos = faltan / ritmo / 60
+                linea += f"  ·  quedan ~{minutos:.0f} min para {args.objetivo}"
+        print(linea, flush=True)
+
+        anterior = documentos
+        if args.una_vez:
+            return 0
+        time.sleep(args.cada)
+
+
 def cmd_diagnostico(_args) -> int:
     """Comprueba, desde ESTA máquina, qué fuentes oficiales responden."""
     from .diagnostico import comprobar_todas, informe
@@ -426,6 +480,16 @@ def main(argv: list[str] | None = None) -> int:
     go.add_argument("--limite", type=int, default=None,
                     help="Número máximo de disposiciones a examinar.")
     go.set_defaults(func=cmd_gobierno)
+
+    pr2 = sub.add_parser("progreso",
+                         help="Vigilar una recopilación en marcha")
+    pr2.add_argument("--cada", type=int, default=15,
+                     help="Segundos entre comprobaciones.")
+    pr2.add_argument("--objetivo", type=int, default=None,
+                     help="Documentos esperados, para estimar lo que falta.")
+    pr2.add_argument("--una-vez", action="store_true",
+                     help="Comprobar una sola vez y salir.")
+    pr2.set_defaults(func=cmd_progreso)
 
     sub.add_parser("diagnostico",
                    help="Comprobar qué fuentes responden desde esta máquina"
